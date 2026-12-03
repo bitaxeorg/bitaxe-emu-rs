@@ -75,6 +75,8 @@ rustPlatform.buildRustPackage {
     inherit lockFileContents;
     outputHashes = {
       "blit-0.1.0" = "sha256-YSoaLiCByY9OxwOUZxRTAi1wed6yieWCXJ04h00BxAg=";
+      # the router of esp32s3-rax's network, which it takes by git
+      "emu-net-0.1.0" = "sha256-sBAvPylHhK4hHEuSKkMS7pM+y84d3fiE172QETg/eaU=";
     };
   };
 
@@ -83,14 +85,14 @@ rustPlatform.buildRustPackage {
   # the source, at the revision the lock names, pointing to the rax tree. Its
   # manifest names rax by path, `../upstream/rax` up to a432e4b and
   # `../../upstream/rax` after, then by git, the fork's `feat/xtensa-esp32s3`
-  # branch. The Cargo.lock of the vendored dependencies replaces the source's,
+  # branch, then a commit of it (`rev`, since 2129edb). The Cargo.lock of the vendored dependencies replaces the source's,
   # as cargo's checks need.
   postPatch = ''
     cp -r ${esp32s3-rax} esp32s3-rax
     chmod -R u+w esp32s3-rax
     sed -i -E \
       -e 's#"(\.\./)+upstream/rax"#"${rax}"#' \
-      -e 's#git = "https://github.com/Georges760/rax", branch = "[^"]*"#path = "${rax}"#' \
+      -e 's#git = "https://github.com/Georges760/rax", (branch|rev) = "[^"]*"#path = "${rax}"#' \
       esp32s3-rax/Cargo.toml
     grep -q 'path = "${rax}"' esp32s3-rax/Cargo.toml
     sed -i -E \

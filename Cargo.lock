@@ -850,6 +850,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "emu-net"
+version = "0.1.0"
+source = "git+https://github.com/GPTechinno/emu-net?branch=main#e50f2810f7edffddeef0fc2f11b4068a1e3954e9"
+dependencies = [
+ "smoltcp",
+]
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -876,16 +884,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
 name = "esp32s3-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/esp32s3-rax?branch=main#73878aabe74d77d7a657748f83aec6870e5da976"
+source = "git+https://github.com/GPTechinno/esp32s3-rax?branch=main#45c252ceecc83e25b116894ccc819731d21de400"
 dependencies = [
  "aes",
  "clap",
+ "emu-net",
  "goblin",
  "hmac",
  "pbkdf2",
@@ -1673,7 +1682,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2290,7 +2299,7 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 [[package]]
 name = "rax"
 version = "0.1.0"
-source = "git+https://github.com/Georges760/rax?branch=feat%2Fxtensa-esp32s3#e395fe44df3795f29113914e4041cd294781fccf"
+source = "git+https://github.com/Georges760/rax?rev=e395fe44df3795f29113914e4041cd294781fccf#e395fe44df3795f29113914e4041cd294781fccf"
 dependencies = [
  "bitflags 2.13.2",
  "clap",
@@ -2434,7 +2443,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3407,7 +3416,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
