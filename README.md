@@ -252,7 +252,7 @@ its hash in `nix/package.nix`.
 
 ## Licenses
 
-The code is MIT or Apache-2.0. The board pictures in `assets/` are rendered from
+The code is MIT or Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`). The board pictures in `assets/` are rendered from
 the boards' KiCad projects by `assets/render-boards.sh`:
 
 | Picture | KiCad project (revision) | Licence |
