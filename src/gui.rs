@@ -9,25 +9,20 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use blit::{
-    Animation, AnimationOptions, Atom, AtomCx, Constraints, LogicalRect, NodeTarget, Sides, Size,
-};
-use blit_desktop::{Application, Config, DesktopContext, EventLoopProxy, Scope, cpu};
-use blit_gui::clip::BoundsClip;
+use blit::{Constraints, LogicalRect, Sides, Size};
+use blit_desktop::{Application, Config, DesktopContext, EventLoopProxy, TaskScope, cpu};
 use blit_gui::color::Color;
 use blit_gui::image::{Image, ImageData, ImageFormat, ImageHandle, ImagePixels, ImageSampling};
 use blit_gui::mesh::{Mesh, MeshVertex};
 use blit_gui::rectangle::Rectangle;
 use blit_gui::style::{Border, BorderRadius};
-use blit_gui::text::system::{FontStack, TextConfig, TextSystem};
 use blit_gui::text::{FontId, Text, TextStyle};
-use blit_gui_widgets::interact;
-use blit_gui_widgets::layout::{Align, Sizing, absolute, flex};
-use blit_gui_widgets::popover::{Popover, PopoverState};
-use blit_gui_widgets::scroll::ScrollState;
-use blit_gui_widgets::scroll::uniform_list::UniformList;
-use blit_gui_widgets::text_input::{TextInput, TextInputState};
-use blit_text::{Family, FontData};
+use blit_gui_widget::interact;
+use blit_gui_widget::layout::{Align, Sizing, absolute, flex};
+use blit_gui_widget::popover::{Popover, PopoverState};
+use blit_gui_widget::scroll::{ScrollList, ScrollListState};
+use blit_gui_widget::text_input::{TextInput, TextInputState};
+use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
 
 use crate::board::Board;
 use crate::board::spec::{self, Spec};
@@ -70,25 +65,29 @@ struct Fan {
     angle: f32,
 }
 
-impl Atom<Ctx> for Fan {
-    fn measure(&self, _: &mut AtomCx<'_, Ctx>, constraints: Constraints<f32>) -> Size<f32> {
-        constraints.constrain(Size::ZERO)
-    }
+impl blit::Widget<Ctx, blit::state::Insert> for Fan {
+    type Response = ();
 
-    fn paint(&self, cx: &mut AtomCx<'_, Ctx>, area: LogicalRect) {
-        let context = cx.context_mut();
+    fn build(self, mut ui: blit::Ui<'_, Ctx, blit::state::Insert>) {
+        ui.measure(|_, constraints: Constraints<f32>| constraints.constrain(Size::ZERO));
+        ui.paint(move |cx, area| self.paint(cx.context_mut(), area));
+    }
+}
+
+impl Fan {
+    fn paint(&self, context: &mut Ctx, area: LogicalRect) {
         let frame = Color::rgb(0x1a, 0x1b, 0x1e);
         Rectangle::new()
             .background(frame)
             .border(Border::solid(2.0, Color::rgb(0x33, 0x35, 0x3a)))
-            .radius(BorderRadius::uniform(area.width * 0.08))
+            .radius(BorderRadius::all(area.width * 0.08))
             .paint(area, context);
         let (cx0, cy0) = (area.x + area.width / 2.0, area.y + area.height / 2.0);
         let r = area.width * 0.46;
         // Duct, then the blades, then the hub.
         Rectangle::new()
             .background(Color::rgb(0x0b, 0x0b, 0x0c))
-            .radius(BorderRadius::uniform(r))
+            .radius(BorderRadius::all(r))
             .paint(
                 LogicalRect::new(cx0 - r, cy0 - r, 2.0 * r, 2.0 * r),
                 context,
@@ -98,7 +97,7 @@ impl Atom<Ctx> for Fan {
             let s = area.width * 0.035;
             Rectangle::new()
                 .background(Color::rgb(0x55, 0x58, 0x5e))
-                .radius(BorderRadius::uniform(s))
+                .radius(BorderRadius::all(s))
                 .paint(
                     LogicalRect::new(cx0 + sx * d - s, cy0 + sy * d - s, 2.0 * s, 2.0 * s),
                     context,
@@ -130,7 +129,7 @@ impl Atom<Ctx> for Fan {
         Rectangle::new()
             .background(Color::rgb(0x22, 0x23, 0x26))
             .border(Border::solid(1.5, Color::rgb(0x3a, 0x3c, 0x42)))
-            .radius(BorderRadius::uniform(hub))
+            .radius(BorderRadius::all(hub))
             .paint(
                 LogicalRect::new(cx0 - hub, cy0 - hub, 2.0 * hub, 2.0 * hub),
                 context,
@@ -244,19 +243,26 @@ struct Picture {
     scale: f32,
 }
 
-/// A text field and its editing state.
-#[derive(Default)]
+/// A text field's editing state, its text included.
 struct Field {
-    value: String,
     state: TextInputState,
+}
+
+impl Default for Field {
+    fn default() -> Self {
+        Field::new("")
+    }
 }
 
 impl Field {
     fn new(value: impl Into<String>) -> Self {
-        Field {
-            value: value.into(),
-            state: TextInputState::default(),
-        }
+        let mut state = TextInputState::new();
+        state.set_value(value);
+        Field { state }
+    }
+
+    fn value(&self) -> &str {
+        self.state.value()
     }
 }
 
@@ -289,9 +295,10 @@ struct App {
     rom: Field,
     mac: Field,
     png: Field,
-    logs_scroll: ScrollState,
-    /// [`Snapshot::log_count`] at the last frame.
+    logs: ScrollListState,
+    /// [`Snapshot::log_count`] at the last frame, and whether the last line was in view.
     seen_logs: u64,
+    following: bool,
 }
 
 /// Decodes a PNG to RGBA.
@@ -323,7 +330,11 @@ fn png_size(png_bytes: &[u8]) -> (u32, u32) {
 /// `rgba` (`w` × `h`) turned clockwise by `degrees` (0, 90, 180 or 270).
 fn rotate(rgba: &[u8], w: u32, h: u32, degrees: u16) -> (Vec<u8>, u32, u32) {
     let (w, h) = (w as usize, h as usize);
-    let (ow, oh) = if degrees % 180 == 0 { (w, h) } else { (h, w) };
+    let (ow, oh) = if degrees.is_multiple_of(180) {
+        (w, h)
+    } else {
+        (h, w)
+    };
     let mut out = vec![0u8; ow * oh * 4];
     for y in 0..h {
         for x in 0..w {
@@ -377,7 +388,7 @@ fn button(ui: Ui<'_>, label: &str, selected: bool) -> bool {
                     Color::rgb(0x3a, 0x3e, 0x48)
                 },
             ))
-            .radius(BorderRadius::uniform(6.0)),
+            .radius(BorderRadius::all(6.0)),
     );
     b.child()
         .insert(Text::new(label).style(TextStyle::new().size(14.0).color(TEXT)));
@@ -389,7 +400,7 @@ fn menu_frame() -> Rectangle<'static> {
     Rectangle::new()
         .background(MENU)
         .border(Border::solid(1.5, ACCENT))
-        .radius(BorderRadius::uniform(8.0))
+        .radius(BorderRadius::all(8.0))
 }
 
 /// A single-line text field `width` wide; returns whether Enter was pressed.
@@ -399,12 +410,12 @@ fn field(ui: Ui<'_>, field: &mut Field, width: f32, placeholder: &str) -> bool {
         Rectangle::new()
             .background(BACKGROUND)
             .border(Border::solid(1.5, Color::rgb(0x3a, 0x3e, 0x48)))
-            .radius(BorderRadius::uniform(6.0)),
+            .radius(BorderRadius::all(6.0)),
     );
     f.child()
         .item(flex::item().width(Sizing::fixed(width)))
         .build(
-            TextInput::new(&mut field.state, &mut field.value)
+            TextInput::new(&mut field.state)
                 .style(TextStyle::new().size(14.0).color(TEXT))
                 .padding(Sides::new().top(5.0).right(8.0).bottom(5.0).left(8.0))
                 .placeholder(placeholder)
@@ -431,7 +442,7 @@ fn menu_trigger(ui: Ui<'_>, text: &str, hovered: bool) {
         Rectangle::new()
             .background(if hovered { HOVER } else { BACKGROUND })
             .border(Border::solid(1.0, Color::rgb(0x3a, 0x3e, 0x48)))
-            .radius(BorderRadius::uniform(6.0)),
+            .radius(BorderRadius::all(6.0)),
     );
     t.child()
         .insert(Text::new(text).style(TextStyle::new().size(14.0).color(TEXT)));
@@ -473,8 +484,9 @@ impl App {
         *SESSION.lock().unwrap() = Some(session);
         self.display = None;
         self.boot_pressed = false;
-        self.logs_scroll = ScrollState::new();
+        self.logs = ScrollListState::default();
         self.seen_logs = 0;
+        self.following = true;
         self.choice = choice;
     }
 
@@ -504,50 +516,47 @@ impl App {
     fn board_menu(&mut self, ui: Ui<'_>) -> Option<&'static Spec> {
         let current = self.choice.board.number;
         let title = format!("{} ▾", self.choice.board.name());
-        let picked = ui.build(
-            Popover::new(&mut self.board_menu)
-                .y(6.0)
-                .trigger(|ui, press, open| {
-                    let mut t = ui.layout(flex::column()).pad(Sides::new().right(8.0));
-                    if press.hovered || open {
-                        t.insert(
-                            Rectangle::new()
-                                .background(HOVER)
-                                .radius(BorderRadius::uniform(6.0)),
-                        );
+        let mut picked = None;
+        Popover::new(&mut self.board_menu)
+            .y(6.0)
+            .begin(ui)
+            .trigger(|ui, press, open| {
+                let mut t = ui.layout(flex::column()).pad(Sides::new().right(8.0));
+                if press.hovered || open {
+                    t.insert(
+                        Rectangle::new()
+                            .background(HOVER)
+                            .radius(BorderRadius::all(6.0)),
+                    );
+                }
+                t.child()
+                    .insert(Text::new(&title).style(TextStyle::new().size(28.0).color(ACCENT)));
+            })
+            .content(|ui: Ui<'_>| {
+                let mut menu = ui.layout(flex::column().gap(6.0)).pad(12.0);
+                menu.insert(menu_frame());
+                let mut families: Vec<&str> = Vec::new();
+                for b in spec::BOARDS {
+                    if !families.contains(&b.family) {
+                        families.push(b.family);
                     }
-                    t.child()
-                        .insert(Text::new(&title).style(TextStyle::new().size(28.0).color(ACCENT)));
-                })
-                .content(|ui: Ui<'_>| {
-                    let mut menu = ui.layout(flex::column().gap(6.0)).pad(12.0);
-                    menu.insert(menu_frame());
-                    let mut picked = None;
-                    let mut families: Vec<&str> = Vec::new();
-                    for b in spec::BOARDS {
-                        if !families.contains(&b.family) {
-                            families.push(b.family);
-                        }
-                    }
-                    for family in families {
-                        let mut row = menu
+                }
+                for family in families {
+                    let mut row = menu
+                        .child()
+                        .layout(flex::row().gap(6.0).align(Align::Center));
+                    row.child().build(|ui: Ui<'_>| label(ui, family, 110.0));
+                    for b in spec::BOARDS.iter().filter(|b| b.family == family) {
+                        let number = b.number.to_string();
+                        if row
                             .child()
-                            .layout(flex::row().gap(6.0).align(Align::Center));
-                        row.child().build(|ui: Ui<'_>| label(ui, family, 110.0));
-                        for b in spec::BOARDS.iter().filter(|b| b.family == family) {
-                            let number = b.number.to_string();
-                            if row
-                                .child()
-                                .build(|ui: Ui<'_>| button(ui, &number, b.number == current))
-                            {
-                                picked = Some(b);
-                            }
+                            .build(|ui: Ui<'_>| button(ui, &number, b.number == current))
+                        {
+                            picked = Some(b);
                         }
                     }
-                    picked
-                }),
-        );
-        let picked = picked.flatten();
+                }
+            });
         if picked.is_some() {
             self.board_menu.open = false;
         }
@@ -572,85 +581,122 @@ impl App {
             &mut self.file,
             &mut self.elf,
         );
-        let picked = ui.build(
-            Popover::new(&mut self.firmware_menu)
-                .y(6.0)
-                .trigger(|ui, press, open| menu_trigger(ui, &text, press.hovered || open))
-                .content(|ui: Ui<'_>| {
-                    let mut menu = ui.layout(flex::column().gap(10.0)).pad(14.0);
-                    menu.insert(menu_frame());
-                    let mut picked = None;
-                    let rows: [(&str, bool, &str, &mut Field, f32, &str); 4] = [
-                        ("esp-miner-rs CI", is_rs, "branch", rs_branch, 160.0, firmware::RS_BRANCH),
-                        ("ESP-Miner CI", is_idf, "branch", idf_branch, 160.0, firmware::IDF_BRANCH),
-                        ("ESP-Miner release", is_release, "version", release, 160.0, firmware::LATEST),
-                        ("Flash image", is_file, "file", file, 380.0, "~/esp-miner-rs-bitaxe-601.bin"),
-                    ];
-                    let mut file_submitted = false;
-                    for (i, (name, selected, what, value, width, placeholder)) in
-                        rows.into_iter().enumerate()
-                    {
-                        let mut row = menu
-                            .child()
-                            .layout(flex::row().gap(8.0).align(Align::Center));
-                        let clicked = row
-                            .child()
-                            .item(flex::item().width(Sizing::fixed(150.0)))
-                            .build(|ui: Ui<'_>| button(ui, name, selected));
-                        row.child().build(|ui: Ui<'_>| label(ui, what, 48.0));
-                        let submitted = row
-                            .child()
-                            .build(|ui: Ui<'_>| field(ui, value, width, placeholder));
-                        if !(clicked || submitted) {
-                            continue;
+        let mut picked = None;
+        Popover::new(&mut self.firmware_menu)
+            .y(6.0)
+            .begin(ui)
+            .trigger(|ui, press, open| menu_trigger(ui, &text, press.hovered || open))
+            .content(|ui: Ui<'_>| {
+                let mut menu = ui.layout(flex::column().gap(10.0)).pad(14.0);
+                menu.insert(menu_frame());
+                let rows: [(&str, bool, &str, &mut Field, f32, &str); 4] = [
+                    (
+                        "esp-miner-rs CI",
+                        is_rs,
+                        "branch",
+                        rs_branch,
+                        160.0,
+                        firmware::RS_BRANCH,
+                    ),
+                    (
+                        "ESP-Miner CI",
+                        is_idf,
+                        "branch",
+                        idf_branch,
+                        160.0,
+                        firmware::IDF_BRANCH,
+                    ),
+                    (
+                        "ESP-Miner release",
+                        is_release,
+                        "version",
+                        release,
+                        160.0,
+                        firmware::LATEST,
+                    ),
+                    (
+                        "Flash image",
+                        is_file,
+                        "file",
+                        file,
+                        380.0,
+                        "~/esp-miner-rs-bitaxe-601.bin",
+                    ),
+                ];
+                let mut file_submitted = false;
+                for (i, (name, selected, what, value, width, placeholder)) in
+                    rows.into_iter().enumerate()
+                {
+                    let mut row = menu
+                        .child()
+                        .layout(flex::row().gap(8.0).align(Align::Center));
+                    let clicked = row
+                        .child()
+                        .item(flex::item().width(Sizing::fixed(150.0)))
+                        .build(|ui: Ui<'_>| button(ui, name, selected));
+                    row.child().build(|ui: Ui<'_>| label(ui, what, 48.0));
+                    let submitted = row
+                        .child()
+                        .build(|ui: Ui<'_>| field(ui, value, width, placeholder));
+                    if !(clicked || submitted) {
+                        continue;
+                    }
+                    let text = value.value().trim().to_string();
+                    picked = match i {
+                        0 => Some(Source::EspMinerRs {
+                            branch: if text.is_empty() {
+                                firmware::RS_BRANCH.into()
+                            } else {
+                                text
+                            },
+                        }),
+                        1 => Some(Source::EspMiner {
+                            branch: if text.is_empty() {
+                                firmware::IDF_BRANCH.into()
+                            } else {
+                                text
+                            },
+                        }),
+                        2 => Some(Source::EspMinerRelease {
+                            tag: if text.is_empty() {
+                                firmware::LATEST.into()
+                            } else {
+                                text
+                            },
+                        }),
+                        _ => {
+                            file_submitted = true;
+                            None
                         }
-                        let text = value.value.trim().to_string();
-                        picked = match i {
-                            0 => Some(Source::EspMinerRs {
-                                branch: if text.is_empty() { firmware::RS_BRANCH.into() } else { text },
-                            }),
-                            1 => Some(Source::EspMiner {
-                                branch: if text.is_empty() { firmware::IDF_BRANCH.into() } else { text },
-                            }),
-                            2 => Some(Source::EspMinerRelease {
-                                tag: if text.is_empty() { firmware::LATEST.into() } else { text },
-                            }),
-                            _ => {
-                                file_submitted = true;
-                                None
-                            }
-                        };
-                    }
-                    let elf_submitted = {
-                        let mut row = menu
-                            .child()
-                            .layout(flex::row().gap(8.0).align(Align::Center));
-                        row.child().build(|ui: Ui<'_>| label(ui, "", 150.0));
-                        row.child().build(|ui: Ui<'_>| label(ui, "ELF", 48.0));
-                        row.child().build(|ui: Ui<'_>| {
-                            field(ui, elf, 380.0, "beside the image, with the .elf extension")
-                        })
                     };
-                    if (file_submitted || elf_submitted) && !file.value.trim().is_empty() {
-                        let flash = expand_home(file.value.trim());
-                        let elf = match elf.value.trim() {
-                            "" => firmware::elf_beside(&flash),
-                            path => Some(expand_home(path)),
-                        };
-                        picked = Some(Source::File { flash, elf });
-                    }
-                    for note in [
-                        "Click a source, or press Enter in its field, to load it.",
-                        "A CI build is the newest of the branch; downloading it needs a GitHub token",
-                        "(GH_TOKEN, or gh auth login). Builds stay in ~/.cache/bitaxe-emu.",
-                    ] {
-                        menu.child()
-                            .insert(Text::new(note).style(TextStyle::new().size(12.0).color(MUTED)));
-                    }
-                    picked
-                }),
-        );
-        let picked = picked.flatten();
+                }
+                let elf_submitted = {
+                    let mut row = menu
+                        .child()
+                        .layout(flex::row().gap(8.0).align(Align::Center));
+                    row.child().build(|ui: Ui<'_>| label(ui, "", 150.0));
+                    row.child().build(|ui: Ui<'_>| label(ui, "ELF", 48.0));
+                    row.child().build(|ui: Ui<'_>| {
+                        field(ui, elf, 380.0, "beside the image, with the .elf extension")
+                    })
+                };
+                if (file_submitted || elf_submitted) && !file.value().trim().is_empty() {
+                    let flash = expand_home(file.value().trim());
+                    let elf = match elf.value().trim() {
+                        "" => firmware::elf_beside(&flash),
+                        path => Some(expand_home(path)),
+                    };
+                    picked = Some(Source::File { flash, elf });
+                }
+                for note in [
+                    "Click a source, or press Enter in its field, to load it.",
+                    "A CI build is the newest of the branch; downloading it needs a GitHub token",
+                    "(GH_TOKEN, or gh auth login). Builds stay in ~/.cache/bitaxe-emu.",
+                ] {
+                    menu.child()
+                        .insert(Text::new(note).style(TextStyle::new().size(12.0).color(MUTED)));
+                }
+            });
         if picked.is_some() {
             self.firmware_menu.open = false;
         }
@@ -662,88 +708,85 @@ impl App {
     fn settings_menu(&mut self, ui: Ui<'_>) -> Option<Setting> {
         let persist = self.choice.persist;
         let (rom, mac, png) = (&mut self.rom, &mut self.mac, &mut self.png);
-        let asked = ui.build(
-            Popover::new(&mut self.settings_menu)
-                .y(6.0)
-                .trigger(|ui, press, open| menu_trigger(ui, "Settings ▾", press.hovered || open))
-                .content(|ui: Ui<'_>| {
-                    let mut menu = ui.layout(flex::column().gap(10.0)).pad(14.0);
-                    menu.insert(menu_frame());
-                    let mut asked = None;
+        let mut asked = None;
+        Popover::new(&mut self.settings_menu)
+            .y(6.0)
+            .begin(ui)
+            .trigger(|ui, press, open| menu_trigger(ui, "Settings ▾", press.hovered || open))
+            .content(|ui: Ui<'_>| {
+                let mut menu = ui.layout(flex::column().gap(10.0)).pad(14.0);
+                menu.insert(menu_frame());
 
-                    let rom_entered = {
-                        let mut row = menu
-                            .child()
-                            .layout(flex::row().gap(8.0).align(Align::Center));
-                        row.child()
-                            .build(|ui: Ui<'_>| label(ui, "ROM image", 110.0));
-                        row.child()
-                            .build(|ui: Ui<'_>| field(ui, rom, 420.0, esp32s3_rax::DEFAULT_ROM))
+                let rom_entered = {
+                    let mut row = menu
+                        .child()
+                        .layout(flex::row().gap(8.0).align(Align::Center));
+                    row.child()
+                        .build(|ui: Ui<'_>| label(ui, "ROM image", 110.0));
+                    row.child()
+                        .build(|ui: Ui<'_>| field(ui, rom, 420.0, esp32s3_rax::DEFAULT_ROM))
+                };
+                let (mac_entered, restart) = {
+                    let mut row = menu
+                        .child()
+                        .layout(flex::row().gap(8.0).align(Align::Center));
+                    row.child()
+                        .build(|ui: Ui<'_>| label(ui, "MAC address", 110.0));
+                    let entered = row
+                        .child()
+                        .build(|ui: Ui<'_>| field(ui, mac, 170.0, "7c:df:a1:0b:17:ae"));
+                    let restart = row
+                        .child()
+                        .build(|ui: Ui<'_>| button(ui, "Restart the chip with them", false));
+                    (entered, restart)
+                };
+                if rom_entered || mac_entered || restart {
+                    let rom_path = match rom.value().trim() {
+                        "" => PathBuf::from(esp32s3_rax::DEFAULT_ROM),
+                        path => expand_home(path),
                     };
-                    let (mac_entered, restart) = {
-                        let mut row = menu
-                            .child()
-                            .layout(flex::row().gap(8.0).align(Align::Center));
-                        row.child()
-                            .build(|ui: Ui<'_>| label(ui, "MAC address", 110.0));
-                        let entered = row
-                            .child()
-                            .build(|ui: Ui<'_>| field(ui, mac, 170.0, "7c:df:a1:0b:17:ae"));
-                        let restart = row
-                            .child()
-                            .build(|ui: Ui<'_>| button(ui, "Restart the chip with them", false));
-                        (entered, restart)
-                    };
-                    if rom_entered || mac_entered || restart {
-                        let rom_path = match rom.value.trim() {
-                            "" => PathBuf::from(esp32s3_rax::DEFAULT_ROM),
-                            path => expand_home(path),
-                        };
-                        match firmware::parse_mac(&mac.value) {
-                            Some(mac) => asked = Some(Setting::Restart(rom_path, mac)),
-                            None => mac.value = "write it 7c:df:a1:0b:17:ae".into(),
-                        }
+                    match firmware::parse_mac(mac.value()) {
+                        Some(mac) => asked = Some(Setting::Restart(rom_path, mac)),
+                        None => mac.state.set_value("write it 7c:df:a1:0b:17:ae"),
                     }
+                }
 
-                    {
-                        let mut row = menu
-                            .child()
-                            .layout(flex::row().gap(8.0).align(Align::Center));
-                        row.child().build(|ui: Ui<'_>| label(ui, "Flash", 110.0));
-                        let toggle = if persist {
-                            "Written back to its file when the emulator stops"
-                        } else {
-                            "Not written back to its file"
-                        };
-                        if row.child().build(|ui: Ui<'_>| button(ui, toggle, persist)) {
-                            asked = Some(Setting::Persist(!persist));
-                        }
-                    }
-
-                    let (png_entered, save) = {
-                        let mut row = menu
-                            .child()
-                            .layout(flex::row().gap(8.0).align(Align::Center));
-                        row.child().build(|ui: Ui<'_>| label(ui, "Display", 110.0));
-                        let entered = row
-                            .child()
-                            .build(|ui: Ui<'_>| field(ui, png, 320.0, "~/bitaxe-display.png"));
-                        let save = row
-                            .child()
-                            .build(|ui: Ui<'_>| button(ui, "Save as PNG", false));
-                        (entered, save)
+                {
+                    let mut row = menu
+                        .child()
+                        .layout(flex::row().gap(8.0).align(Align::Center));
+                    row.child().build(|ui: Ui<'_>| label(ui, "Flash", 110.0));
+                    let toggle = if persist {
+                        "Written back to its file when the emulator stops"
+                    } else {
+                        "Not written back to its file"
                     };
-                    if png_entered || save {
-                        let path = match png.value.trim() {
-                            "" => "~/bitaxe-display.png",
-                            path => path,
-                        };
-                        asked = Some(Setting::SaveDisplay(expand_home(path)));
+                    if row.child().build(|ui: Ui<'_>| button(ui, toggle, persist)) {
+                        asked = Some(Setting::Persist(!persist));
                     }
-                    asked
-                }),
-        );
-        let asked = asked.flatten();
+                }
+
+                let (png_entered, save) = {
+                    let mut row = menu
+                        .child()
+                        .layout(flex::row().gap(8.0).align(Align::Center));
+                    row.child().build(|ui: Ui<'_>| label(ui, "Display", 110.0));
+                    let entered = row
+                        .child()
+                        .build(|ui: Ui<'_>| field(ui, png, 320.0, "~/bitaxe-display.png"));
+                    let save = row
+                        .child()
+                        .build(|ui: Ui<'_>| button(ui, "Save as PNG", false));
+                    (entered, save)
+                };
+                if png_entered || save {
+                    let path = match png.value().trim() {
+                        "" => "~/bitaxe-display.png",
+                        path => path,
+                    };
+                    asked = Some(Setting::SaveDisplay(expand_home(path)));
+                }
+            });
         if matches!(asked, Some(Setting::Restart(..))) {
             self.settings_menu.open = false;
         }
@@ -754,8 +797,9 @@ impl App {
 impl Application for App {
     type Input = Wake;
     type Graphics = cpu::Backend;
+    type Context = Ctx;
 
-    fn new(proxy: EventLoopProxy<Wake>, _: Scope<Self>, _: &mut Ctx) -> Self {
+    fn new(proxy: EventLoopProxy<Wake>, _: TaskScope<Self>, _: &mut Ctx) -> Self {
         let launch = HANDOFF.lock().unwrap().take().expect("emulator handoff");
         let choice = launch.choice;
         let session = Session::start(&choice, proxy.clone(), None);
@@ -816,8 +860,9 @@ impl Application for App {
             release,
             file,
             elf,
-            logs_scroll: ScrollState::new(),
+            logs: ScrollListState::default(),
             seen_logs: 0,
+            following: true,
         };
         *SESSION.lock().unwrap() = Some(session);
         app
@@ -877,7 +922,15 @@ impl Application for App {
         let (bw, bh) = (picture.size.0 * scale, picture.size.1 * scale);
         let mut clicks = Vec::new();
         {
-            let mut board = root.child().item(flex::item().fixed(bw, bh)).layout(());
+            let mut board = root
+                .child()
+                .item(
+                    flex::item()
+                        .width(Sizing::fixed(bw))
+                        .height(Sizing::fixed(bh)),
+                )
+                .layout(());
+            let board_id = board.id();
             board.insert(Image::new(&picture.image).sampling(ImageSampling::Bilinear));
 
             let frame = &snap.display;
@@ -898,9 +951,8 @@ impl Application for App {
                     ImageSampling::Nearest
                 };
                 board
-                    .child()
                     .place(
-                        NodeTarget::Parent,
+                        board_id,
                         absolute::place()
                             .x(art.display_center.0 * scale - w / 2.0)
                             .y(art.display_center.1 * scale - h / 2.0)
@@ -913,9 +965,8 @@ impl Application for App {
             for (&(center, size), &angle) in art.fans.iter().zip(&self.fan_angles) {
                 let fan = size * scale;
                 board
-                    .child()
                     .place(
-                        NodeTarget::Parent,
+                        board_id,
                         absolute::place()
                             .x(center.0 * scale - fan / 2.0)
                             .y(center.1 * scale - fan / 2.0)
@@ -928,8 +979,8 @@ impl Application for App {
             for (label, pos) in [("RESET", art.reset), ("BOOT", art.boot)] {
                 let Some(pos) = pos else { continue };
                 let d = BUTTON_SIZE * scale;
-                let mut button = board.child().place(
-                    NodeTarget::Parent,
+                let mut button = board.place(
+                    board_id,
                     absolute::place()
                         .x(pos.0 * scale - d / 2.0)
                         .y(pos.1 * scale - d / 2.0)
@@ -942,7 +993,7 @@ impl Application for App {
                         Rectangle::new()
                             .background(if press.active { PRESSED } else { HOVER })
                             .border(Border::solid(2.0, ACCENT))
-                            .radius(BorderRadius::uniform(d / 2.0)),
+                            .radius(BorderRadius::all(d / 2.0)),
                     );
                 }
                 clicks.push((label, press.clicked, press.active));
@@ -959,7 +1010,7 @@ impl Application for App {
             header.insert(
                 Rectangle::new()
                     .background(PANEL)
-                    .radius(BorderRadius::uniform(8.0)),
+                    .radius(BorderRadius::all(8.0)),
             );
             if let Some(board) = header.child().build(|ui: Ui<'_>| self.board_menu(ui)) {
                 new_choice = Some(Choice {
@@ -998,7 +1049,7 @@ impl Application for App {
             stats.insert(
                 Rectangle::new()
                     .background(PANEL)
-                    .radius(BorderRadius::uniform(8.0)),
+                    .radius(BorderRadius::all(8.0)),
             );
             let vcore = match snap.vcore {
                 Some(v) if spec.domains > 1 => format!(
@@ -1071,7 +1122,11 @@ impl Application for App {
             for (name, value) in &rows {
                 let mut row = stats.child().layout(flex::row().gap(8.0));
                 row.child()
-                    .item(flex::item().fixed(190.0, 20.0))
+                    .item(
+                        flex::item()
+                            .width(Sizing::fixed(190.0))
+                            .height(Sizing::fixed(20.0)),
+                    )
                     .insert(Text::new(name).style(TextStyle::new().size(15.0).color(MUTED)));
                 row.child().insert(
                     Text::new(value).style(TextStyle::new().size(15.0).weight(600).color(TEXT)),
@@ -1088,7 +1143,11 @@ impl Application for App {
                 for label in missing {
                     let mut button = row
                         .child()
-                        .item(flex::item().fixed(96.0, 28.0))
+                        .item(
+                            flex::item()
+                                .width(Sizing::fixed(96.0))
+                                .height(Sizing::fixed(28.0)),
+                        )
                         .layout(flex::column())
                         .pad(5.0);
                     let press = button.interact(interact::press());
@@ -1102,7 +1161,7 @@ impl Application for App {
                                 BACKGROUND
                             })
                             .border(Border::solid(1.5, ACCENT))
-                            .radius(BorderRadius::uniform(6.0)),
+                            .radius(BorderRadius::all(6.0)),
                     );
                     button
                         .child()
@@ -1124,57 +1183,49 @@ impl Application for App {
             logs.insert(
                 Rectangle::new()
                     .background(Color::rgb(0x0c, 0x0d, 0x10))
-                    .radius(BorderRadius::uniform(8.0)),
+                    .radius(BorderRadius::all(8.0)),
             );
             logs.child().insert(
                 Text::new("Firmware logs").style(TextStyle::new().size(14.0).color(ACCENT)),
             );
             // Follow new lines while the view is at the end.
-            let scroll = &mut self.logs_scroll;
-            if snap.log_count != self.seen_logs
-                && scroll.offset >= scroll.maximum_offset() - LOG_LINE / 2.0
-            {
-                scroll.scroll_to(f32::MAX, Animation::default(), AnimationOptions::new());
+            let count = snap.logs.len();
+            if snap.log_count != self.seen_logs && self.following && count > 0 {
+                self.logs.jump_to(count - 1, 0.0);
             }
             self.seen_logs = snap.log_count;
-            logs.child().item(flex::item().grow()).build(
-                UniformList::new(scroll, snap.logs.iter())
-                    .item_extent(LOG_LINE)
-                    .scroll_speed(2.0)
-                    .scrollbar_thickness(6.0)
-                    .minimum_thumb_extent(24.0)
-                    .clip(BoundsClip)
-                    .build_scrollbar(
-                        |mut ui: Ui<'_>, line: &String| {
-                            let color = if line.starts_with("ERROR") {
-                                Color::rgb(0xff, 0x6b, 0x6b)
-                            } else if line.starts_with("WARN") {
-                                Color::rgb(0xff, 0xc1, 0x4d)
-                            } else {
-                                TEXT
-                            };
-                            let short: String = line.chars().take(400).collect();
-                            ui.insert(
-                                Text::new(&short)
-                                    .style(TextStyle::new().font(MONO).size(12.0).color(color)),
-                            );
-                        },
-                        |mut ui: Ui<'_>| {
-                            ui.insert(
-                                Rectangle::new()
-                                    .background(Color::rgb(0x1a, 0x1c, 0x22))
-                                    .radius(BorderRadius::uniform(3.0)),
-                            );
-                        },
-                        |mut ui: Ui<'_>, active: bool| {
-                            ui.insert(
-                                Rectangle::new()
-                                    .background(if active { ACCENT } else { MUTED })
-                                    .radius(BorderRadius::uniform(3.0)),
-                            );
-                        },
-                    ),
-            );
+            let mut viewport = logs.child().item(flex::item().grow()).clip(0.0).layout(());
+            let height = viewport.area().map_or(0.0, |area| area.height);
+            let mut rows = ScrollList::new(&mut self.logs)
+                .count(count)
+                .scroll_speed(2.0)
+                .minimum_thumb_extent(24.0)
+                .begin(viewport.child());
+            while let Some((index, row)) = rows.next() {
+                let line = &snap.logs[index];
+                let color = if line.starts_with("ERROR") {
+                    Color::rgb(0xff, 0x6b, 0x6b)
+                } else if line.starts_with("WARN") {
+                    Color::rgb(0xff, 0xc1, 0x4d)
+                } else {
+                    TEXT
+                };
+                let short: String = line.chars().take(400).collect();
+                let mut row = row.constrain(Constraints {
+                    min: Size::new(0.0, LOG_LINE),
+                    max: Size::new(f32::INFINITY, LOG_LINE),
+                });
+                row.insert(
+                    Text::new(short.as_str())
+                        .style(TextStyle::new().font(MONO).size(12.0).color(color)),
+                );
+            }
+            rows.scrollbar(log_track, log_thumb);
+            // The list builds rows beyond the view: whether the last line is in view comes from
+            // the view's position.
+            let (first, within) = self.logs.position();
+            self.following =
+                first as f32 * LOG_LINE + within + height >= (count as f32 - 0.5) * LOG_LINE;
         }
         for (label, clicked, active) in clicks {
             self.button(label, clicked, active);
@@ -1193,29 +1244,50 @@ fn board_scale(width: f32, height: f32) -> f32 {
     (BOARD_HEIGHT / height).min(BOARD_WIDTH / width).min(1.0)
 }
 
+/// The scroll bar of the logs: its track and thumb.
+fn log_track(ui: Ui<'_>) {
+    let mut ui = ui.constrain(Constraints {
+        min: Size::uniform(6.0),
+        max: Size::uniform(f32::INFINITY),
+    });
+    ui.insert(
+        Rectangle::new()
+            .background(Color::rgb(0x1a, 0x1c, 0x22))
+            .radius(BorderRadius::all(3.0)),
+    );
+}
+
+fn log_thumb(ui: Ui<'_>, active: bool) {
+    ui.layout(()).child().insert(
+        Rectangle::new()
+            .background(if active { ACCENT } else { MUTED })
+            .radius(BorderRadius::all(3.0)),
+    );
+}
+
+/// The families of the font `data`, registered in `text`.
+fn families(
+    text: &mut blit_text_parley::Backend,
+    data: &'static [u8],
+) -> Vec<FontFamilyName<'static>> {
+    let collection = &mut text.fonts.collection;
+    let fonts = collection.register_fonts(Blob::new(Arc::new(data.to_vec())), None);
+    let mut names = Vec::new();
+    for (id, _) in fonts {
+        if let Some(name) = collection.family_name(id) {
+            names.push(FontFamilyName::Named(name.to_owned().into()));
+        }
+    }
+    names
+}
+
 /// Opens the window, runs the sessions next to it, and stops the last one
 /// when the window closes.
 pub fn run(launch: Launch) {
-    let text = TextSystem::new(
-        TextConfig {
-            fonts: vec![
-                FontStack {
-                    id: FontId::default(),
-                    families: vec![Family::embedded([FontData::Shared(FONT.to_vec().into())])],
-                },
-                FontStack {
-                    id: MONO,
-                    families: vec![Family::embedded([FontData::Shared(
-                        FONT_MONO.to_vec().into(),
-                    )])],
-                },
-            ],
-            text_cache_capacity: 1024 * 1024,
-            layout_cache_capacity: 2 * 1024 * 1024,
-        },
-        blit_text_parley::Backend::new(),
-    )
-    .expect("text system");
+    let mut text = blit_text_parley::Backend::default();
+    let sans = families(&mut text, FONT);
+    let mono = families(&mut text, FONT_MONO);
+    let text = text.font(FontId::default(), sans).font(MONO, mono);
     let graphics = cpu::Backend::new(text, cpu::Config::default());
 
     // Room for the widest and the tallest board picture.
@@ -1231,7 +1303,7 @@ pub fn run(launch: Launch) {
         title: "Bitaxe emulator".into(),
         width: (width + SIDE_WIDTH + 3.0 * GAP) as u32,
         height: ((height + 2.0 * GAP) as u32).max(940),
-        graphics,
+        context: DesktopContext::new(graphics),
     })
     .expect("window");
     if let Some(session) = SESSION.lock().unwrap().take() {

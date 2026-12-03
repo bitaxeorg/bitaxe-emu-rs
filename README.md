@@ -173,9 +173,8 @@ interrupt sources routed to PRO_CPU (`source>line`, `!` when raised).
 
 ### Building
 
-The development environment is the flake (the nightly Rust of
-`rust-toolchain.toml`, which BLIT needs, the Wayland libraries, the fonts and
-`espflash`): `direnv allow` (the local `.envrc` holds `use flake`), or prefix
+The development environment is the flake (the stable Rust of
+`rust-toolchain.toml`, the Wayland libraries, the fonts and `espflash`): `direnv allow` (the local `.envrc` holds `use flake`), or prefix
 commands with `nix develop -c`. Then `cargo build --release` builds
 `target/release/bitaxe-emu`.
 
@@ -220,8 +219,8 @@ works in Home Manager's `home.packages`). Both build with the system's nixpkgs.
 rax and esp32s3-rax are fetched from GitHub at the revisions pinned in
 `nix/rax.nix` and `nix/esp32s3-rax.nix`; after a change of either, push it, put
 the new commit in `rev`, empty `hash`, and `nix build` prints the hash to write
-there. A change of the BLIT revision in `Cargo.toml` needs the same for
-its hash in `nix/package.nix`.
+there. A new revision of emu-net in `Cargo.lock` (esp32s3-rax takes it by
+git) needs the same for its hash in `nix/package.nix`.
 
 ## Limits
 

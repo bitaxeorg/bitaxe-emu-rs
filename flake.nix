@@ -3,7 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # The Rust toolchain of rust-toolchain.toml (a dated nightly).
+    # The Rust toolchain of rust-toolchain.toml (stable).
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -48,7 +48,6 @@
           runtimeLibs = with pkgs; [
             wayland
             libxkbcommon
-            fontconfig
             vulkan-loader
           ];
           fonts = "${pkgs.dejavu_fonts}/share/fonts/truetype";

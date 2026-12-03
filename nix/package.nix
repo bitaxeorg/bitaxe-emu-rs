@@ -11,7 +11,6 @@
   dejavu_fonts,
   wayland,
   libxkbcommon,
-  fontconfig,
   vulkan-loader,
   # rax source tree, for the Xtensa LX7 core.
   rax,
@@ -38,7 +37,6 @@ let
   runtimeLibs = [
     wayland
     libxkbcommon
-    fontconfig
     vulkan-loader
   ];
   fonts = "${dejavu_fonts}/share/fonts/truetype";
@@ -74,7 +72,6 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     inherit lockFileContents;
     outputHashes = {
-      "blit-0.1.0" = "sha256-YSoaLiCByY9OxwOUZxRTAi1wed6yieWCXJ04h00BxAg=";
       # the router of esp32s3-rax's network, which it takes by git
       "emu-net-0.1.0" = "sha256-sBAvPylHhK4hHEuSKkMS7pM+y84d3fiE172QETg/eaU=";
     };

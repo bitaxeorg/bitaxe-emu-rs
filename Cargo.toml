@@ -11,13 +11,11 @@ path = "src/main.rs"
 
 [dependencies]
 esp32s3-rax = { git = "https://github.com/GPTechinno/esp32s3-rax", branch = "main" }
-blit = { git = "https://github.com/nicoburniske/blit", rev = "cf322c08a43892ea813deb8c8cadd86a43d5f2c0" }
-blit-desktop = { git = "https://github.com/nicoburniske/blit", rev = "cf322c08a43892ea813deb8c8cadd86a43d5f2c0", default-features = false, features = ["cpu"] }
-blit-cpu = { git = "https://github.com/nicoburniske/blit", rev = "cf322c08a43892ea813deb8c8cadd86a43d5f2c0" }
-blit-gui = { git = "https://github.com/nicoburniske/blit", rev = "cf322c08a43892ea813deb8c8cadd86a43d5f2c0" }
-blit-gui-widgets = { git = "https://github.com/nicoburniske/blit", rev = "cf322c08a43892ea813deb8c8cadd86a43d5f2c0" }
-blit-text = { git = "https://github.com/nicoburniske/blit", rev = "cf322c08a43892ea813deb8c8cadd86a43d5f2c0" }
-blit-text-parley = { git = "https://github.com/nicoburniske/blit", rev = "cf322c08a43892ea813deb8c8cadd86a43d5f2c0" }
+blit-ui = "0.1"
+blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
+blit-gui = "0.1"
+blit-gui-widget = "0.1"
+blit-text-parley = { version = "0.1", default-features = false }
 clap = { version = "4.6", features = ["derive", "env"] }
 defmt-decoder = "1.2"
 goblin = "0.10"
