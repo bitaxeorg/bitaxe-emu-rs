@@ -2,7 +2,6 @@
   lib,
   makeRustPlatform,
   rust-bin,
-  fetchurl,
   copyDesktopItems,
   makeDesktopItem,
   pkg-config,
@@ -16,6 +15,8 @@
   rax,
   # esp32s3-rax source tree, the ESP32-S3 on rax.
   esp32s3-rax,
+  # ESP32-S3 internal ROM image, the default of `--rom`.
+  rom,
 }:
 
 let
@@ -27,11 +28,6 @@ let
   rustPlatform = makeRustPlatform {
     cargo = rust;
     rustc = rust;
-  };
-  # ESP32-S3 internal ROM image, the default of `--rom`.
-  rom = fetchurl {
-    url = "https://raw.githubusercontent.com/espressif/qemu/esp-develop-9.2.2-20261109/pc-bios/esp32s3_rev0_rom.bin";
-    hash = "sha256-tccJDMIu/OUcEyPO8xypb81nOlsdGxAX4hnTk/JlmRM=";
   };
   # Libraries the BLIT desktop backend opens at run time.
   runtimeLibs = [

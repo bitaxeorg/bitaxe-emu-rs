@@ -31,6 +31,7 @@
           rust-bin = rust-overlay.lib.mkRustBin { } final;
           rax = final.callPackage ./nix/rax.nix { };
           esp32s3-rax = final.callPackage ./nix/esp32s3-rax.nix { };
+          rom = final.callPackage ./nix/rom.nix { };
         };
       };
 
@@ -66,6 +67,8 @@
             # Fonts of the window, embedded at build time.
             BITAXE_EMU_FONT = "${fonts}/DejaVuSans.ttf";
             BITAXE_EMU_FONT_MONO = "${fonts}/DejaVuSansMono.ttf";
+            # The ROM image of the package, the default of `--rom`.
+            ESP32S3_ROM = pkgs.callPackage ./nix/rom.nix { };
           };
         }
       );

@@ -101,7 +101,7 @@ An option or its variable overrides the choice kept from the window.
 | `--elf <file>` | `BITAXE_EMU_ELF` | firmware menu, ELF |
 | `--firmware esp-miner-rs\|esp-miner\|esp-miner-release` (the newest CI build, or an ESP-Miner release) | `BITAXE_EMU_FIRMWARE` | firmware menu |
 | `--branch <name>` (`main` for esp-miner-rs, `master` for ESP-Miner; for a release, its tag, `latest` by default) | `BITAXE_EMU_BRANCH` | firmware menu, branch or version |
-| `--rom <file>` (by default the image of the build: `ESP32S3_ROM` at build time, which the Nix package sets, else `../upstream/qemu-espressif/pc-bios/esp32s3_rev0_rom.bin`) | `BITAXE_EMU_ROM` | Settings |
+| `--rom <file>` (by default the image of the build: `ESP32S3_ROM` at build time, which the flake's package and development shell set to the image `nix/rom.nix` fetches) | `BITAXE_EMU_ROM` | Settings |
 | `--mac <address>` (default `7c:df:a1:0b:17:ae`) | `BITAXE_EMU_MAC` | Settings |
 | `--wifi-ssid <name>` (the access point the chip can join, default `bitaxe-emu`) | `BITAXE_EMU_WIFI_SSID` | — |
 | `--wifi-pass <passphrase>` (its WPA2-Personal passphrase, 8 to 63 characters, default `bitaxe-emu`; empty for an open network) | `BITAXE_EMU_WIFI_PASS` | — |
@@ -174,7 +174,7 @@ interrupt sources routed to PRO_CPU (`source>line`, `!` when raised).
 ### Building
 
 The development environment is the flake (the stable Rust of
-`rust-toolchain.toml`, the Wayland libraries, the fonts and `espflash`): `direnv allow` (the local `.envrc` holds `use flake`), or prefix
+`rust-toolchain.toml`, the Wayland libraries, the fonts, the ESP32-S3 ROM image and `espflash`): `direnv allow` (the local `.envrc` holds `use flake`), or prefix
 commands with `nix develop -c`. Then `cargo build --release` builds
 `target/release/bitaxe-emu`.
 
