@@ -156,6 +156,9 @@ Debugging aids, all optional: `BITAXE_EMU_SCRIPT="2.0:boot_down,4.6:boot_up,6:re
 presses buttons at given times in headless runs, `BITAXE_EMU_MMIO_LOG=1` prints
 the last peripheral accesses, `BITAXE_EMU_PROFILE=1` samples the call chains,
 `ESP32S3_I2C_TRACE=1` traces the I2C command lists,
+`BITAXE_EMU_I2C_DEAF="0x4c:2"` makes the board's I2C part at that address leave
+its first addressings unacknowledged (two here, every one without a count), as a
+part a reset left deaf for a moment or an absent one,
 `BITAXE_EMU_DUMP="0x40370000:0x70000:iram.bin,..."` saves memory ranges at the
 end of a headless run, and `BITAXE_EMU_CONSOLE_DUMP=<prefix>` appends the raw
 UART0 and USB-Serial-JTAG output to `<prefix>.uart` and `<prefix>.usb`.

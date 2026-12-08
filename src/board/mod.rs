@@ -119,6 +119,58 @@ fn shared<T>(v: T) -> Shared<T> {
     Shared(Arc::new(Mutex::new(v)))
 }
 
+/// A part that leaves its addressings unacknowledged: the first `left` of them, or all with
+/// `None`, as a part a reset left deaf for a moment, or an absent one.
+struct Deaf {
+    part: Box<dyn I2cDevice>,
+    left: Option<u32>,
+}
+
+impl I2cDevice for Deaf {
+    fn start(&mut self, read: bool) -> bool {
+        match &mut self.left {
+            None => return false,
+            Some(0) => {}
+            Some(n) => {
+                *n -= 1;
+                return false;
+            }
+        }
+        self.part.start(read)
+    }
+    fn write(&mut self, byte: u8) -> bool {
+        self.part.write(byte)
+    }
+    fn read(&mut self, ack: bool) -> u8 {
+        self.part.read(ack)
+    }
+    fn stop(&mut self) {
+        self.part.stop()
+    }
+}
+
+/// `part` at `address`, deaf when `BITAXE_EMU_I2C_DEAF` names that address:
+/// `<address>[:<count>]` (the 7-bit address in hex, with or without `0x`), the part leaving its
+/// first `count` addressings unacknowledged, or every one without a count.
+fn on_bus(address: u8, part: Box<dyn I2cDevice>) -> Box<dyn I2cDevice> {
+    let Ok(setting) = std::env::var("BITAXE_EMU_I2C_DEAF") else {
+        return part;
+    };
+    let (deaf, count) = match setting.split_once(':') {
+        Some((a, n)) => (a, n.parse().ok()),
+        None => (setting.as_str(), None),
+    };
+    let deaf = u8::from_str_radix(deaf.trim_start_matches("0x"), 16).ok();
+    if deaf != Some(address) {
+        return part;
+    }
+    match count {
+        Some(n) => eprintln!("I2C 0x{address:02x}: deaf to its first {n} addressings"),
+        None => eprintln!("I2C 0x{address:02x}: deaf"),
+    }
+    Box::new(Deaf { part, left: count })
+}
+
 pub enum Regulator {
     Dac {
         dac: Shared<Ds4432>,
@@ -244,8 +296,8 @@ impl Board {
                 let dac = shared(Ds4432::default());
                 let monitor = shared(Ina260::default());
                 monitor.lock().voltage = spec.input_v;
-                i2c.attach(DS4432_ADDR, Box::new(dac.clone()));
-                i2c.attach(INA260_ADDR, Box::new(monitor.clone()));
+                i2c.attach(DS4432_ADDR, on_bus(DS4432_ADDR, Box::new(dac.clone())));
+                i2c.attach(INA260_ADDR, on_bus(INA260_ADDR, Box::new(monitor.clone())));
                 Regulator::Dac {
                     dac,
                     monitor,
@@ -255,27 +307,27 @@ impl Board {
             spec::Vcore::Tps546 => {
                 let tps = shared(Tps546::new());
                 tps.lock().telemetry.vin = spec.input_v;
-                i2c.attach(TPS546_ADDR, Box::new(tps.clone()));
+                i2c.attach(TPS546_ADDR, on_bus(TPS546_ADDR, Box::new(tps.clone())));
                 Regulator::Tps546(tps)
             }
         };
         let fans = match spec.cooling {
             spec::Cooling::Emc2101 { .. } => {
                 let emc = shared(Emc2101::new());
-                i2c.attach(EMC2101_ADDR, Box::new(emc.clone()));
+                i2c.attach(EMC2101_ADDR, on_bus(EMC2101_ADDR, Box::new(emc.clone())));
                 Fans::Emc2101(emc)
             }
             spec::Cooling::Emc2103 { .. } => {
                 let emc = shared(Emc2103::default());
-                i2c.attach(EMC2103_ADDR, Box::new(emc.clone()));
+                i2c.attach(EMC2103_ADDR, on_bus(EMC2103_ADDR, Box::new(emc.clone())));
                 Fans::Emc2103(emc)
             }
             spec::Cooling::Emc2302 => {
                 let fans = shared(Emc2302::default());
                 let sensors = [shared(Tmp1075::default()), shared(Tmp1075::default())];
-                i2c.attach(EMC2302_ADDR, Box::new(fans.clone()));
+                i2c.attach(EMC2302_ADDR, on_bus(EMC2302_ADDR, Box::new(fans.clone())));
                 for (addr, sensor) in TMP1075_ADDRS.into_iter().zip(&sensors) {
-                    i2c.attach(addr, Box::new(sensor.clone()));
+                    i2c.attach(addr, on_bus(addr, Box::new(sensor.clone())));
                 }
                 Fans::Emc2302 { fans, sensors }
             }
@@ -283,7 +335,7 @@ impl Board {
         let screen = match spec.display {
             spec::Display::Oled => {
                 let oled = shared(oled::Oled::from_env());
-                i2c.attach(OLED_ADDR, Box::new(oled.clone()));
+                i2c.attach(OLED_ADDR, on_bus(OLED_ADDR, Box::new(oled.clone())));
                 Screen::Oled(oled)
             }
             spec::Display::St7789 { .. } => Screen::Lcd(St7789::default()),
