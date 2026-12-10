@@ -112,6 +112,7 @@ An option or its variable overrides the choice kept from the window.
 | `--http-port <port>` (host port forwarded to the chip's web server, default 8080, 0 for none) | `BITAXE_EMU_HTTP_PORT` | — |
 | `--no-wifi` (no network around the chip) | `BITAXE_EMU_NO_WIFI` | — |
 | `--skip-self-test` (clear ESP-Miner's factory self-test flag, `selftest` in the NVS of the flash, before boot) | `BITAXE_EMU_SKIP_SELF_TEST` | — |
+| `--nvs <file>` (an NVS partition image, a backup read from a board or one made by ESP-IDF's `nvs_partition_gen`, written in place of the flash's before boot, the rest of the partition erased; kept in the flash file with `--persist`) | `BITAXE_EMU_NVS` | — |
 | `--wifi-trace` (log every Wi-Fi frame, with the ARP, IPv4, UDP and TCP headers of the data frames) | `BITAXE_EMU_WIFI_TRACE` | — |
 | `--persist [true\|false]` (write the flash back to its file when the emulator stops, keeping the settings the firmware saved) | `BITAXE_EMU_PERSIST` | Settings |
 | `--display-png <file>` (where to save the display's image) | `BITAXE_EMU_DISPLAY_PNG` | Settings, Save as PNG |

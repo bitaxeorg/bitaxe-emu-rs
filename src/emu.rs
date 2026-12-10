@@ -19,6 +19,9 @@ pub static NETWORK: std::sync::OnceLock<Option<esp32s3_rax::net::NetworkConfig>>
 /// emulated chips cannot find the nonces the self-test counts.
 pub static SKIP_SELF_TEST: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// An NVS partition image (its file's name, its bytes) written in place of the
+/// flash's before boot.
+pub static NVS_IMAGE: std::sync::OnceLock<(String, Vec<u8>)> = std::sync::OnceLock::new();
 
 /// Lines of log kept for the GUI.
 const LOG_LINES: usize = 200;
@@ -108,6 +111,12 @@ impl Emulator {
         if let Some(Some(cfg)) = NETWORK.get() {
             board.machine.soc.air = Some(Box::new(esp32s3_rax::net::Network::new(cfg.clone())));
         }
+        let nvs = NVS_IMAGE.get().map(|(name, image)| {
+            match crate::nvs::replace(&mut board.machine.periph().flash.data, image) {
+                Ok(_) => format!("the nvs partition replaced by {name} (--nvs)"),
+                Err(e) => format!("--nvs {name}: {e}"),
+            }
+        });
         let self_test_cleared = SKIP_SELF_TEST.load(std::sync::atomic::Ordering::Relaxed)
             && crate::nvs::set_unsigned(&mut board.machine.periph().flash.data, "selftest", 0) > 0;
         let mut emulator = Emulator {
@@ -121,6 +130,9 @@ impl Emulator {
             pc_samples: std::env::var_os("BITAXE_EMU_PROFILE").map(|_| Default::default()),
             flash_file: None,
         };
+        if let Some(line) = nvs {
+            emulator.push_log(line);
+        }
         if self_test_cleared {
             emulator.push_log("cleared the self-test flag in the NVS (--skip-self-test)".into());
         }

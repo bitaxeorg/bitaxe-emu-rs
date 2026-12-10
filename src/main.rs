@@ -90,6 +90,11 @@ struct Args {
     /// emulated chips cannot pass the self-test, which counts nonces).
     #[arg(long, env = "BITAXE_EMU_SKIP_SELF_TEST")]
     skip_self_test: bool,
+    /// An NVS partition image (a backup read from a board's flash, or made by
+    /// ESP-IDF's nvs_partition_gen) written in place of the flash's before boot,
+    /// the rest of the partition erased; with --persist, kept in the flash file.
+    #[arg(long, env = "BITAXE_EMU_NVS")]
+    nvs: Option<PathBuf>,
     /// No Wi-Fi network around the chip.
     #[arg(long, env = "BITAXE_EMU_NO_WIFI")]
     no_wifi: bool,
@@ -118,6 +123,17 @@ fn main() {
         return;
     }
     emu::SKIP_SELF_TEST.store(args.skip_self_test, std::sync::atomic::Ordering::Relaxed);
+    if let Some(path) = &args.nvs {
+        match std::fs::read(path) {
+            Ok(image) => {
+                let _ = emu::NVS_IMAGE.set((path.display().to_string(), image));
+            }
+            Err(e) => {
+                eprintln!("--nvs {}: {e}", path.display());
+                std::process::exit(2);
+            }
+        }
+    }
     let _ = emu::NETWORK.set((!args.no_wifi).then(|| esp32s3_rax::net::NetworkConfig {
         ssid: args.wifi_ssid.clone(),
         passphrase: (!args.wifi_pass.is_empty()).then(|| args.wifi_pass.clone()),

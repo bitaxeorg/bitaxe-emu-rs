@@ -51,6 +51,25 @@ fn entry_crc(entry: &[u8]) -> u32 {
     crc32(&covered)
 }
 
+/// Writes `image`, a whole NVS partition or its first pages, in place of the
+/// `nvs` partition, the rest of the partition erased. Returns the partition's
+/// size.
+pub fn replace(flash: &mut [u8], image: &[u8]) -> Result<usize, String> {
+    let (offset, size) = partition(flash).ok_or("the flash has no nvs partition")?;
+    if image.len() > size {
+        return Err(format!(
+            "an nvs image of {} bytes does not fit the {size} bytes of the partition",
+            image.len()
+        ));
+    }
+    let part = flash
+        .get_mut(offset..offset + size)
+        .ok_or("the nvs partition lies beyond the flash")?;
+    part[..image.len()].copy_from_slice(image);
+    part[image.len()..].fill(0xff);
+    Ok(size)
+}
+
 /// Sets every written unsigned integer entry named `key` to `value`. Returns how
 /// many it changed.
 pub fn set_unsigned(flash: &mut [u8], key: &str, value: u64) -> usize {
@@ -151,5 +170,20 @@ mod tests {
             entry_crc(e)
         );
         assert_eq!(set_unsigned(&mut f, "nothere", 0), 0);
+    }
+
+    #[test]
+    fn replaces_the_partition() {
+        let mut f = flash();
+        let image = vec![0x5a; 0x1000];
+        assert_eq!(replace(&mut f, &image), Ok(0x6000));
+        assert!(f[0x9000..0xa000].iter().all(|&b| b == 0x5a));
+        assert!(
+            f[0xa000..0xf000].iter().all(|&b| b == 0xff),
+            "the rest erased"
+        );
+        assert!(f[TABLE..TABLE + 2] == TABLE_MAGIC, "the table left");
+        assert!(replace(&mut f, &vec![0; 0x7000]).is_err());
+        assert!(replace(&mut vec![0xff; 0x10000], &image).is_err());
     }
 }
