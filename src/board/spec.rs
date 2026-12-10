@@ -220,8 +220,9 @@ static GAMMA_HEX: Art = Art {
 };
 
 // The NerdAxe boards: the screen of the LilyGO T-Display-S3, landscape at the top (turned half a
-// turn on the Gaia); BOOT one of the module's two keys (the other, GPIO14, is not modelled), its
-// reset button on its side, out of the picture; the fan over the chip's heatsink outline.
+// turn on the Gaia); BOOT (GPIO0), the module's key above its USB-C port when the port is on the
+// right (the key below it is GPIO14, not modelled; its reset button is on its side, out of the
+// picture); the fan over the chip's heatsink outline.
 const fn nerdaxe_art(
     png: &'static [u8],
     display_center: (f32, f32),
