@@ -85,7 +85,7 @@ impl Source {
                 })
             }
             Source::EspMinerRs { branch } => {
-                let artifact = format!("esp-miner-rs-bitaxe-{}", spec.number);
+                let artifact = format!("esp-miner-rs-{}-{}", spec.prefix(), spec.number);
                 let (dir, run) = fetch(
                     RS_REPO,
                     RS_WORKFLOW,

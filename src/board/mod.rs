@@ -436,7 +436,9 @@ impl Board {
         let spec = self.spec;
         // Core power and the chips' reset line: they run while NRST is high.
         let vcore = self.regulator_output();
-        let enabled = !spec.asic_enable || self.output(POWER_GPIO) == Some(true);
+        let enabled = spec
+            .asic_enable
+            .is_none_or(|gpio| self.output(gpio) == Some(true));
         let vcore = vcore.filter(|_| enabled);
         let nrst = self.output(ASIC_NRST_GPIO).unwrap_or(false);
         self.chain.set_reset(!nrst || vcore.is_none());

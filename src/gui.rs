@@ -512,7 +512,8 @@ impl App {
         }
     }
 
-    /// The board menu: one row per family, a button per board number.
+    /// The board menu: the Bitaxe boards then the NerdAxe boards, under their brand, one row per
+    /// model, a button per board number.
     fn board_menu(&mut self, ui: Ui<'_>) -> Option<&'static Spec> {
         let current = self.choice.board.number;
         let title = format!("{} ▾", self.choice.board.name());
@@ -535,18 +536,26 @@ impl App {
             .content(|ui: Ui<'_>| {
                 let mut menu = ui.layout(flex::column().gap(6.0)).pad(12.0);
                 menu.insert(menu_frame());
-                let mut families: Vec<&str> = Vec::new();
+                let mut models: Vec<(&str, String)> = Vec::new();
                 for b in spec::BOARDS {
-                    if !families.contains(&b.family) {
-                        families.push(b.family);
+                    let model = b.model();
+                    if !models.iter().any(|(_, m)| *m == model) {
+                        models.push((b.brand, model));
                     }
                 }
-                for family in families {
+                let mut brand = "";
+                for (model_brand, model) in &models {
+                    if *model_brand != brand {
+                        brand = model_brand;
+                        menu.child().insert(
+                            Text::new(brand).style(TextStyle::new().size(15.0).color(ACCENT)),
+                        );
+                    }
                     let mut row = menu
                         .child()
                         .layout(flex::row().gap(6.0).align(Align::Center));
-                    row.child().build(|ui: Ui<'_>| label(ui, family, 110.0));
-                    for b in spec::BOARDS.iter().filter(|b| b.family == family) {
+                    row.child().build(|ui: Ui<'_>| label(ui, model, 110.0));
+                    for b in spec::BOARDS.iter().filter(|b| b.model() == *model) {
                         let number = b.number.to_string();
                         if row
                             .child()

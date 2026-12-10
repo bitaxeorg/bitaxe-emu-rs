@@ -28,8 +28,13 @@ boards=(
   "gammaturbo  BitaxeGT       origin/main      BitaxeGT.kicad_pcb        top    1600  2460   50%"
   "najaduo     naja-duo       origin/master    BitaxeNajaDuo.kicad_pcb   top    2950  2680   50%"
   "gammahex    BitaxeGammaHex origin/main      BitaxeGammaHex.kicad_pcb  top    2100  2810   50% --use-board-stackup-colors"
+  "nerdaxe       NerdAxe origin/ultra-500Ghs NerdAxe_ultra.kicad_pcb       bottom 1400 2200 50%"
+  "nerdaxe-gamma NerdAxe origin/gamma-1,2Ths nerdaxe-gamma_v2.3.kicad_pcb  bottom 1400 2200 50%"
+  "nerdaxe-gaia  NerdAxe origin/gaia-2,4Ths  nerdaxe-gaia-rev1.2.kicad_pcb bottom 1400 2200 50%"
 )
 # hex: c0230f8 is the last revision printed 303 (ultraHex master has moved on to 304).
+# nerdaxe*: BitMaker-hub/NerdAxe, one branch per board; the LilyGO T-Display-S3 and its screen
+# on the bottom side, the face with the screen.
 # gammahex: bitaxeorg/BitaxeGammaHex; its LCD sits on the top side, its BOOT/RESET
 # buttons on the bottom side at the top edge, labelled on the top side; its stackup
 # sets the solder mask colour (black).

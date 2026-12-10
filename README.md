@@ -24,7 +24,8 @@ Two crates:
 ## Boards
 
 Every board number the [esp-miner-rs](https://github.com/bitaxeorg/esp-miner-rs)
-firmware builds for:
+firmware builds for, the NerdAxe boards included (5000 plus the number of the Bitaxe each is
+closest to):
 
 | Board | Number | Chips | Core regulator | Fans and temperatures | Display |
 |---|---|---|---|---|---|
@@ -40,6 +41,9 @@ firmware builds for:
 | GammaTurbo | 801 | 2 × BM1370 | TPS546D24A, 12 V, 2 phases | EMC2103, 2 chip diodes | OLED |
 | NajaDuo | 1201 | 2 × BM1373, 2 domains | TPS546D24A, 12 V, 2 phases, chip power enable | EMC2103, 2 chip diodes | ST7789 LCD |
 | GammaHex | 1300 | 6 × BM1370, 2 domains | TPS546D24A, 12 V, 4 phases, chip power enable | EMC2103, 2 chip diodes | ST7789 LCD |
+| NerdAxe | 5204 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, internal sensor | ST7789 LCD (T-Display-S3) |
+| NerdAxe Gamma | 5601 | 1 × BM1370 | TPS546D24A | EMC2101, chip diode | ST7789 LCD (T-Display-S3) |
+| NerdAxe Gaia | 6201 | 1 × BM1373 | TPS546D24A, 12 V, chip LDO enable (GPIO12) | EMC2101, chip diode | ST7789 LCD (T-Display-S3) |
 
 The models:
 
@@ -268,6 +272,7 @@ the boards' KiCad projects by `assets/render-boards.sh`:
 | `suprahex-front.png` (701, 702) | bitaxeorg/supraHex (701) | GPL-3.0 |
 | `gammaturbo-front.png` | bitaxeorg/BitaxeGT (800x) | CERN-OHL-S-2.0 |
 | `najaduo-front.png` | bitaxeorg/naja-duo (1201) | CERN-OHL-S-2.0 |
+| `nerdaxe-front.png`, `nerdaxe-gamma-front.png`, `nerdaxe-gaia-front.png` | BitMaker-hub/NerdAxe (branches `ultra-500Ghs`, `gamma-1,2Ths` rev 2.3, `gaia-2,4Ths` rev 1.2) | GPL-3.0 |
 | `gammahex-front.png` | bitaxeorg/BitaxeGammaHex (1300) | CERN-OHL-S-2.0 |
 
 The pictures are built into the binary. Where a design has no display module or

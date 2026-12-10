@@ -1,4 +1,5 @@
-//! The boards of the Bitaxe family: what each one carries, by board number.
+//! The boards of the Bitaxe family, and the NerdAxe boards: what each one carries, by board
+//! number (for a NerdAxe, 5000 plus the number of the Bitaxe it is closest to).
 
 use super::bm13xx::Asic;
 use super::st7789::{MADCTL_MV, MADCTL_MX, MADCTL_MY};
@@ -53,8 +54,12 @@ pub struct Art {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Spec {
-    /// The board number printed on the board.
+    /// The board number printed on the board, or for a NerdAxe 5000 plus that of the Bitaxe it is
+    /// closest to.
     pub number: u16,
+    /// `Bitaxe` or `NerdAxe`.
+    pub brand: &'static str,
+    /// The family within the brand, empty for the first NerdAxe.
     pub family: &'static str,
     pub asic: Asic,
     pub chips: usize,
@@ -67,14 +72,34 @@ pub struct Spec {
     pub input_v: f32,
     /// Regulator phases.
     pub phases: u8,
-    /// GPIO10 enables the chips' power (active high).
-    pub asic_enable: bool,
+    /// The GPIO that enables the chips' power (active high), on the boards with one: GPIO10, or
+    /// GPIO12 on the NerdAxe Gaia (its chip's LDOs).
+    pub asic_enable: Option<usize>,
     pub art: &'static Art,
 }
 
 impl Spec {
     pub fn name(&self) -> String {
-        format!("Bitaxe {} {}", self.family, self.number)
+        if self.family.is_empty() {
+            format!("{} {}", self.brand, self.number)
+        } else {
+            format!("{} {} {}", self.brand, self.family, self.number)
+        }
+    }
+
+    /// The model as its maker names it, without the number: the Bitaxe's family (`Gamma`), or the
+    /// NerdAxe's whole name (`NerdAxe Gamma`).
+    pub fn model(&self) -> String {
+        match (self.brand, self.family) {
+            ("Bitaxe", family) => family.to_string(),
+            (brand, "") => brand.to_string(),
+            (brand, family) => format!("{brand} {family}"),
+        }
+    }
+
+    /// The prefix of the board's feature and firmware files: `bitaxe` or `nerdaxe`.
+    pub fn prefix(&self) -> String {
+        self.brand.to_ascii_lowercase()
     }
 
     pub fn fans(&self) -> usize {
@@ -194,6 +219,45 @@ static GAMMA_HEX: Art = Art {
     fans: &[((517.0, 832.0), 890.0)],
 };
 
+// The NerdAxe boards: the screen of the LilyGO T-Display-S3, landscape at the top (turned half a
+// turn on the Gaia); BOOT one of the module's two keys (the other, GPIO14, is not modelled), its
+// reset button on its side, out of the picture; the fan over the chip's heatsink outline.
+const fn nerdaxe_art(
+    png: &'static [u8],
+    display_center: (f32, f32),
+    boot: (f32, f32),
+    fans: &'static [((f32, f32), f32)],
+) -> Art {
+    Art {
+        png,
+        display_center,
+        display_size: (453.0, 240.0),
+        display_rotation: 0,
+        reset: None,
+        boot: Some(boot),
+        fans,
+    }
+}
+
+static NERDAXE: Art = nerdaxe_art(
+    include_bytes!("../../assets/nerdaxe-front.png"),
+    (371.0, 156.0),
+    (40.0, 255.0),
+    &[((347.0, 740.0), 400.0)],
+);
+static NERDAXE_GAMMA: Art = nerdaxe_art(
+    include_bytes!("../../assets/nerdaxe-gamma-front.png"),
+    (371.0, 156.0),
+    (40.0, 255.0),
+    &[((344.0, 751.0), 420.0)],
+);
+static NERDAXE_GAIA: Art = nerdaxe_art(
+    include_bytes!("../../assets/nerdaxe-gaia-front.png"),
+    (316.0, 151.0),
+    (645.0, 55.0),
+    &[((344.0, 751.0), 420.0)],
+);
+
 const DAC_80K: Vcore = Vcore::Dac { rfs_ohm: 80_000.0 };
 const DAC_80K6: Vcore = Vcore::Dac { rfs_ohm: 80_600.0 };
 const EMC2101_INTERNAL: Cooling = Cooling::Emc2101 {
@@ -214,6 +278,7 @@ const fn board(
 ) -> Spec {
     Spec {
         number,
+        brand: "Bitaxe",
         family,
         asic,
         chips,
@@ -223,7 +288,7 @@ const fn board(
         display: Display::Oled,
         input_v: 5.0,
         phases: 1,
-        asic_enable: false,
+        asic_enable: None,
         art,
     }
 }
@@ -237,8 +302,19 @@ const fn twelve_volts(mut spec: Spec, domains: usize, phases: u8) -> Spec {
 
 const fn colour_lcd(mut spec: Spec, upright: u8) -> Spec {
     spec.display = Display::St7789 { upright };
-    spec.asic_enable = true;
     spec
+}
+
+/// A board whose `gpio` enables the chips' power.
+const fn asic_enable(mut spec: Spec, gpio: usize) -> Spec {
+    spec.asic_enable = Some(gpio);
+    spec
+}
+
+/// A NerdAxe: its brand, and the LilyGO T-Display-S3's colour LCD.
+const fn nerdaxe(mut spec: Spec, upright: u8) -> Spec {
+    spec.brand = "NerdAxe";
+    colour_lcd(spec, upright)
 }
 
 use Asic::*;
@@ -413,41 +489,83 @@ pub static BOARDS: &[Spec] = &[
         1,
         2,
     ),
-    colour_lcd(
-        twelve_volts(
-            board(
-                1201,
-                "NajaDuo",
-                Bm1373,
+    asic_enable(
+        colour_lcd(
+            twelve_volts(
+                board(
+                    1201,
+                    "NajaDuo",
+                    Bm1373,
+                    2,
+                    Vcore::Tps546,
+                    Cooling::Emc2103 { diodes: [0, 1] },
+                    &NAJA_DUO,
+                ),
                 2,
-                Vcore::Tps546,
-                Cooling::Emc2103 { diodes: [0, 1] },
-                &NAJA_DUO,
+                2,
             ),
-            2,
-            2,
+            MADCTL_MV | MADCTL_MY,
+        ),
+        10,
+    ),
+    asic_enable(
+        colour_lcd(
+            twelve_volts(
+                board(
+                    1300,
+                    "GammaHex",
+                    Bm1370,
+                    6,
+                    Vcore::Tps546,
+                    Cooling::Emc2103 { diodes: [0, 3] },
+                    &GAMMA_HEX,
+                ),
+                2,
+                4,
+            ),
+            MADCTL_MV | MADCTL_MX,
+        ),
+        10,
+    ),
+    // The NerdAxe boards.
+    nerdaxe(
+        board(5204, "", Bm1366, 1, DAC_80K, EMC2101_INTERNAL, &NERDAXE),
+        MADCTL_MV | MADCTL_MY,
+    ),
+    nerdaxe(
+        board(
+            5601,
+            "Gamma",
+            Bm1370,
+            1,
+            Vcore::Tps546,
+            EMC2101_DIODE,
+            &NERDAXE_GAMMA,
         ),
         MADCTL_MV | MADCTL_MY,
     ),
-    colour_lcd(
-        twelve_volts(
-            board(
-                1300,
-                "GammaHex",
-                Bm1370,
-                6,
-                Vcore::Tps546,
-                Cooling::Emc2103 { diodes: [0, 3] },
-                &GAMMA_HEX,
+    asic_enable(
+        nerdaxe(
+            twelve_volts(
+                board(
+                    6201,
+                    "Gaia",
+                    Bm1373,
+                    1,
+                    Vcore::Tps546,
+                    EMC2101_DIODE,
+                    &NERDAXE_GAIA,
+                ),
+                1,
+                1,
             ),
-            2,
-            4,
+            MADCTL_MV | MADCTL_MX,
         ),
-        MADCTL_MV | MADCTL_MX,
+        12,
     ),
 ];
 
-/// Family names for the latest revision of each family.
+/// Family names for the latest revision of each family, and the NerdAxe boards by name.
 const ALIASES: &[(&str, u16)] = &[
     ("max", 102),
     ("ultra", 207),
@@ -459,28 +577,50 @@ const ALIASES: &[(&str, u16)] = &[
     ("gamma-turbo", 801),
     ("naja-duo", 1201),
     ("gamma-hex", 1300),
+    ("nerdaxe", 5204),
+    ("nerdaxe-gamma", 5601),
+    ("nerdaxe-gaia", 6201),
 ];
 
-/// A board by number (`601`, `bitaxe-601`) or family name (`gamma`).
+/// A board by number (`601`, `bitaxe-601`, `nerdaxe-5601`) or family name (`gamma`,
+/// `nerdaxe-gamma`).
 pub fn find(name: &str) -> Option<&'static Spec> {
     let name = name.trim().to_ascii_lowercase();
-    let name = name.strip_prefix("bitaxe-").unwrap_or(&name);
-    let number = match ALIASES.iter().find(|(alias, _)| *alias == name) {
-        Some(&(_, n)) => n,
-        None => name.parse().ok()?,
+    let alias = |name: &str| {
+        ALIASES
+            .iter()
+            .find(|(alias, _)| *alias == name)
+            .map(|a| a.1)
     };
-    BOARDS.iter().find(|b| b.number == number)
+    if let Some(n) = alias(&name) {
+        return BOARDS.iter().find(|b| b.number == n);
+    }
+    // a prefix names the brand the board must have
+    let (brand, bare) = ["bitaxe", "nerdaxe"]
+        .iter()
+        .find_map(|p| Some((Some(*p), name.strip_prefix(p)?.strip_prefix('-')?)))
+        .unwrap_or((None, &name));
+    let number = match alias(bare) {
+        Some(n) if brand != Some("nerdaxe") => n,
+        _ => bare.parse().ok()?,
+    };
+    BOARDS
+        .iter()
+        .find(|b| b.number == number && brand.is_none_or(|p| b.prefix() == p))
 }
 
-/// The board a firmware file is named after (`esp-miner-rs-bitaxe-601.bin`).
+/// The board a firmware file is named after (`esp-miner-rs-bitaxe-601.bin`,
+/// `esp-miner-rs-nerdaxe-5601.bin`).
 pub fn from_file_name(path: &std::path::Path) -> Option<&'static Spec> {
     let name = path.file_name()?.to_str()?.to_ascii_lowercase();
-    let at = name.find("bitaxe-")? + "bitaxe-".len();
-    let digits: String = name[at..]
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    find(&digits)
+    ["bitaxe-", "nerdaxe-"].iter().find_map(|prefix| {
+        let at = name.find(prefix)? + prefix.len();
+        let digits: String = name[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        find(&digits).filter(|b| b.prefix() == prefix.trim_end_matches('-'))
+    })
 }
 
 /// The board numbers and family names, for messages.
@@ -505,6 +645,17 @@ mod tests {
         assert!(find("999").is_none());
         let path = std::path::Path::new("/tmp/esp-miner-rs-bitaxe-1201.bin");
         assert_eq!(from_file_name(path).unwrap().number, 1201);
+        assert_eq!(find("nerdaxe-gamma").unwrap().number, 5601);
+        assert_eq!(find("nerdaxe-5204").unwrap().number, 5204);
+        assert_eq!(find("NerdAxe").unwrap().name(), "NerdAxe 5204");
+        assert_eq!(find("6201").unwrap().name(), "NerdAxe Gaia 6201");
+        assert!(find("nerdaxe-601").is_none());
+        assert_eq!(find("5601").unwrap().model(), "NerdAxe Gamma");
+        assert_eq!(find("601").unwrap().model(), "Gamma");
+        let path = std::path::Path::new("/tmp/esp-miner-rs-nerdaxe-6201.bin");
+        assert_eq!(from_file_name(path).unwrap().number, 6201);
+        let wrong = std::path::Path::new("/tmp/esp-miner-rs-bitaxe-5601.bin");
+        assert!(from_file_name(wrong).is_none());
         for b in BOARDS {
             assert_eq!(b.chips % b.domains, 0, "{}", b.number);
         }
