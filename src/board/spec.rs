@@ -75,6 +75,9 @@ pub struct Spec {
     /// The GPIO that enables the chips' power (active high), on the boards with one: GPIO10, or
     /// GPIO12 on the NerdAxe Gaia (its chip's LDOs).
     pub asic_enable: Option<usize>,
+    /// GPIO12 senses a plug in the DC jack (high with one), which the 204 powers its chip only
+    /// with: the board keeps a plug in.
+    pub jack_sense: bool,
     pub art: &'static Art,
 }
 
@@ -154,6 +157,13 @@ static ULTRA_205: Art = oled_art(
     (365.0, 86.0),
     Some((82.0, 621.0)),
     Some((83.0, 713.0)),
+    GAMMA_FAN,
+);
+static ULTRA_204: Art = oled_art(
+    include_bytes!("../../assets/ultra-204-front.png"),
+    (365.0, 84.0),
+    Some((81.0, 622.0)),
+    Some((81.0, 714.0)),
     GAMMA_FAN,
 );
 static ULTRA_207: Art = oled_art(
@@ -290,6 +300,7 @@ const fn board(
         input_v: 5.0,
         phases: 1,
         asic_enable: None,
+        jack_sense: false,
         art,
     }
 }
@@ -303,6 +314,12 @@ const fn twelve_volts(mut spec: Spec, domains: usize, phases: u8) -> Spec {
 
 const fn colour_lcd(mut spec: Spec, upright: u8) -> Spec {
     spec.display = Display::St7789 { upright };
+    spec
+}
+
+/// A board with a plug in its DC jack's sense (GPIO12).
+const fn jack_sense(mut spec: Spec) -> Spec {
+    spec.jack_sense = true;
     spec
 }
 
@@ -341,6 +358,15 @@ pub static BOARDS: &[Spec] = &[
         EMC2101_INTERNAL,
         &ULTRA_205,
     ),
+    jack_sense(board(
+        204,
+        "Ultra",
+        Bm1366,
+        1,
+        DAC_80K6,
+        EMC2101_INTERNAL,
+        &ULTRA_204,
+    )),
     board(
         205,
         "Ultra",

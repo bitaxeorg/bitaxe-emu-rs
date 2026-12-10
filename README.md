@@ -31,6 +31,7 @@ closest to):
 |---|---|---|---|---|---|
 | Max | 102 | 1 × BM1397 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, chip diode | OLED |
 | Ultra | 201, 202, 205 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, internal sensor | OLED |
+| Ultra | 204 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC, the DC jack sensed on GPIO12 (a plug kept in) | EMC2101, internal sensor | OLED |
 | Ultra | 207 | 1 × BM1366 | TPS546D24A | EMC2101, chip diode | OLED |
 | Hex | 302, 303 | 6 × BM1366, 3 domains | TPS546D24A, 12 V | EMC2302 (2 fans), 2 × TMP1075 | OLED |
 | Supra | 400, 401 | 1 × BM1368 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, internal sensor | OLED |
@@ -273,6 +274,7 @@ the boards' KiCad projects by `assets/render-boards.sh`:
 | `gamma-front.png` (600 to 603, and 650, which has no published design) | bitaxeorg/bitaxeGamma (601) | CERN-OHL-S-2.0 |
 | `max-front.png` | bitaxeorg/bitaxeMax (v2.2) | CERN-OHL-S-2.0 |
 | `ultra-205-front.png` (201, 202, 205) | bitaxeorg/bitaxeUltra (205) | CERN-OHL-S-2.0 |
+| `ultra-204-front.png` | bitaxeorg/bitaxeUltra (204) | GPL-3.0 |
 | `ultra-207-front.png` | bitaxeorg/bitaxeUltra (207) | GPL-3.0 |
 | `supra-401-front.png` (400, 401), `supra-403-front.png` (402, 403) | bitaxeorg/bitaxeSupra (401, 403) | CERN-OHL-S-2.0 |
 | `hex-front.png` (302, 303) | bitaxeorg/ultraHex (303) | MIT |

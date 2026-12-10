@@ -20,6 +20,7 @@ boards=(
   "gamma       bitaxeGamma    origin/main      bitaxeGamma.kicad_pcb     bottom 1400  2200   50%"
   "max         bitaxeMax      origin/max-v2.2  bitaxeMax.kicad_pcb       bottom 1400  2200   50%"
   "ultra-205   bitaxeUltra    origin/ultra-205 bitaxeUltra.kicad_pcb     bottom 1400  2200   50%"
+  "ultra-204   bitaxeUltra    origin/ultra-204 bitaxeUltra.kicad_pcb     bottom 1400  2200   50%"
   "ultra-207   bitaxeUltra    origin/ultra-207 bitaxeUltra.kicad_pcb     bottom 1400  2200   50%"
   "hex         ultraHex       c0230f8          bitaxeHex.kicad_pcb       top    2000  2850   50%"
   "supra-401   bitaxeSupra    origin/supra-401 bitaxeSupra.kicad_pcb     bottom 1400  2200   50%"

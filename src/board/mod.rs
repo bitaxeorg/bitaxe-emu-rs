@@ -56,6 +56,8 @@ pub const ASIC_NRST_GPIO: usize = 1;
 /// PWR_EN of the DAC regulator (active low), or the chips' power enable
 /// (active high) on the boards with the colour LCD.
 pub const POWER_GPIO: usize = 10;
+/// The DC jack's sense on the boards that have one (high with a plug in).
+pub const JACK_SENSE_GPIO: usize = 12;
 pub const LCD_RESET_GPIO: usize = 5;
 pub const LCD_POWER_GPIO: usize = 15;
 pub const LCD_BACKLIGHT_GPIO: usize = 38;
@@ -290,6 +292,9 @@ impl Board {
                 strap: STRAP_SPI_BOOT,
             },
         });
+        if spec.jack_sense {
+            machine.periph().gpio.set_input(JACK_SENSE_GPIO, Some(true));
+        }
         let i2c = &mut machine.periph().i2c[0];
         let regulator = match spec.vcore {
             spec::Vcore::Dac { rfs_ohm } => {
