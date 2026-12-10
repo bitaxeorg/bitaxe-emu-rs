@@ -185,6 +185,12 @@ The development environment is the flake (the stable Rust of
 commands with `nix develop -c`. Then `cargo build --release` builds
 `target/release/bitaxe-emu`.
 
+The `justfile` holds the usual tasks (`just` lists them): `build`, `run`, `test`, `check` (format
+and lints), `fmt`, `render` (the board pictures), `package` (`nix build`), `clean`, and
+`just emu <board feature> [arguments]`, which builds esp-miner-rs's firmware for that board from
+its checkout next to this one (`../esp-miner-rs`, in its own flake, the emulator's Wi-Fi as its
+default) and runs it: `just emu nerdaxe-5601`, `just emu bitaxe-601 --headless 60`.
+
 ## Installing with Nix
 
 The flake also packages the emulator: `nix build` gives `result/bin/bitaxe-emu`

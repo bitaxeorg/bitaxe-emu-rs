@@ -60,6 +60,8 @@
               pkgs.pkg-config
               # flash images of the firmware (`espflash save-image --merge`)
               pkgs.espflash
+              # the tasks of the justfile
+              pkgs.just
             ]
             ++ runtimeLibs;
 
