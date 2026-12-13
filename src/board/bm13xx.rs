@@ -192,6 +192,19 @@ fn seal(frame: &mut [u8]) {
     }
 }
 
+/// The zero bits a double SHA-256 `hash` (a little-endian number) has beyond
+/// the 32 of difficulty 1 and those of `difficulty`, a power of two.
+fn extra_zero_bits(hash: &[u8; 32], difficulty: u64) -> u32 {
+    let mut zeros = 0;
+    for &b in hash.iter().rev() {
+        zeros += b.leading_zeros();
+        if b != 0 {
+            break;
+        }
+    }
+    zeros.saturating_sub(32 + difficulty.max(1).ilog2())
+}
+
 struct Job {
     header: [u8; 80],
     next_nonce: u64,
@@ -475,29 +488,49 @@ impl Chain {
             job.next_nonce += 1;
             let mut h = job.header;
             h[76..80].copy_from_slice(&nonce.to_le_bytes());
-            let hash = Sha256::digest(Sha256::digest(h));
+            let hash: [u8; 32] = Sha256::digest(Sha256::digest(h)).into();
             // Difficulty of the hash: 2^224 / hash (little-endian 256-bit number).
             let top = u64::from_le_bytes(hash[24..32].try_into().unwrap());
             if top == 0 || (u64::MAX / top) >> 32 >= difficulty {
-                found.push(nonce);
+                found.push((nonce, extra_zero_bits(&hash, difficulty)));
             }
         }
         self.hashes += self.hash_budget;
-        let long = self.long_frames();
-        for nonce in found {
-            let mut r = if long {
-                vec![0xaa, 0x55, 0, 0, 0, 0, 0, 0, 0, 0, 0x80]
-            } else {
-                vec![0xaa, 0x55, 0, 0, 0, 0, 0, 0, 0x80]
-            };
-            r[2..6].copy_from_slice(&nonce.to_le_bytes());
-            // Byte 6 is the midstate number, byte 7 the job ID above the small core ID
-            // (0 here).
-            r[7] = (u16::from(id) << self.asic.small_core_bits()) as u8;
-            seal(&mut r);
-            self.tx.extend(r);
+        for (nonce, extra) in found {
+            self.tx.extend(self.nonce_response(id, nonce, 0, extra));
             self.nonces_found += 1;
         }
+    }
+
+    /// The response of a nonce of job `id`. Once version rolling is on, bytes 6
+    /// and 7 (big-endian) hold, from the low bits up, the small core ID (0
+    /// here), the 5-bit job ID and the zero bits the hash has beyond those of
+    /// the ticket mask, and bytes 8 and 9 (big-endian) the rolled version bits
+    /// from bit 13; else byte 7 holds the job ID above the small core ID.
+    fn nonce_response(
+        &self,
+        id: u8,
+        nonce: u32,
+        version_bits: u32,
+        extra_zero_bits: u32,
+    ) -> Vec<u8> {
+        let sb = self.asic.small_core_bits();
+        let mut r = if self.long_frames() {
+            vec![0xaa, 0x55, 0, 0, 0, 0, 0, 0, 0, 0, 0x80]
+        } else {
+            vec![0xaa, 0x55, 0, 0, 0, 0, 0, 0, 0x80]
+        };
+        r[2..6].copy_from_slice(&nonce.to_le_bytes());
+        if r.len() == 11 {
+            let extra = extra_zero_bits.min((1 << (16 - (sb + 5))) - 1);
+            let field = (extra << (sb + 5)) | (u32::from(id & 0x1f) << sb);
+            r[6..8].copy_from_slice(&(field as u16).to_be_bytes());
+            r[8..10].copy_from_slice(&((version_bits >> 13) as u16).to_be_bytes());
+        } else {
+            r[7] = (u16::from(id) << sb) as u8;
+        }
+        seal(&mut r);
+        r
     }
 
     /// Adds `dt` seconds of hashing to the counters of every chip (sets the hashrate
@@ -757,7 +790,7 @@ mod tests {
             (Asic::Bm1370, 0xf0, 1),
             (Asic::Bm1373, 0xf0, 1),
         ] {
-            for job_byte in [0x08u8, 0x18, 0x78] {
+            for job_byte in [0x08u8, 0x18, 0x78, 0x88, 0xf8] {
                 let mut chain = Chain::new(asic, 1);
                 chain.set_reset(false);
                 chain.receive(&command(0x51, 0, VERSION_ROLLING, Some(0x8000_ffff)));
@@ -775,7 +808,17 @@ mod tests {
                     GENESIS_NONCE,
                     "{what}"
                 );
-                assert_eq!((r[7] & mask) >> shift, job_byte, "{what}");
+                // Byte 7 alone holds the job IDs below 16 above 4 small core bits.
+                if job_byte < 0x80 || shift == 0 {
+                    assert_eq!((r[7] & mask) >> shift, job_byte, "{what}");
+                }
+                // Bytes 6 and 7: the 5-bit job ID above the small core ID, then
+                // the zero bits beyond the ticket mask's: the genesis hash has
+                // 43, 11 more than difficulty 1.
+                let b67 = u16::from_be_bytes([r[6], r[7]]);
+                let sb = asic.small_core_bits();
+                assert_eq!(((b67 >> sb) & 0x1f) << 3, u16::from(job_byte), "{what}");
+                assert_eq!(b67 >> (sb + 5), 11, "{what}");
             }
         }
     }
