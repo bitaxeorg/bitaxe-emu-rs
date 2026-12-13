@@ -288,8 +288,10 @@ git) needs the same for its hash in `nix/package.nix`.
 
 ## Licenses
 
-The code is MIT or Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`). The board pictures in `assets/` are rendered from
-the boards' KiCad projects by `assets/render-boards.sh`:
+The code is licensed under the GNU General Public License, version 3 or (at your
+option) any later version (`GPL-3.0-or-later`); see `LICENSE`. The board pictures
+in `assets/` are rendered from the boards' KiCad projects by
+`assets/render-boards.sh`:
 
 | Picture | KiCad project (revision) | Licence |
 |---|---|---|

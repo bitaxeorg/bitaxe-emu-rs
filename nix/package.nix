@@ -160,10 +160,7 @@ rustPlatform.buildRustPackage {
   meta = {
     description = "Bitaxe emulator: the ESP32-S3 runs the miner firmware with the board around it";
     homepage = "https://github.com/bitaxeorg/bitaxe-emu-rs";
-    license = with lib.licenses; [
-      mit
-      asl20
-    ];
+    license = lib.licenses.gpl3Plus;
     mainProgram = "bitaxe-emu";
     platforms = lib.platforms.linux;
   };
