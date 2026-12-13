@@ -2,6 +2,7 @@
 //! firmware, with its board devices modelled, shown front side up with its
 //! display.
 
+mod artifact;
 mod board;
 mod emu;
 mod firmware;
@@ -9,6 +10,7 @@ mod github;
 mod gui;
 mod logs;
 mod nvs;
+mod pool;
 
 use std::path::PathBuf;
 
@@ -109,6 +111,22 @@ struct Args {
     /// Password sent to the pool (`--pool`).
     #[arg(long, env = "BITAXE_EMU_POOL_PASS", default_value = "x")]
     pool_pass: String,
+    /// ArtifactPool block artifact (JSON): the chips return its nonce when they
+    /// get its work, from a pool serving it (`--pool`) or from
+    /// `--artifact-pool`.
+    #[arg(long, env = "BITAXE_EMU_ARTIFACT")]
+    artifact: Option<PathBuf>,
+    /// Serve `--artifact`, or block 756951, the mainnet block with the lowest
+    /// hash, built in, from a Stratum V1 pool inside the emulator listening on
+    /// this address (`127.0.0.1:0`, a free port, by default). Without `--pool`,
+    /// the firmware's pool settings name it.
+    #[arg(
+        long,
+        env = "BITAXE_EMU_ARTIFACT_POOL",
+        num_args = 0..=1,
+        default_missing_value = "127.0.0.1:0"
+    )]
+    artifact_pool: Option<String>,
     /// No Wi-Fi network around the chip.
     #[arg(long, env = "BITAXE_EMU_NO_WIFI")]
     no_wifi: bool,
@@ -172,7 +190,38 @@ fn main() {
             }
         }
     }
-    if let Some(text) = &args.pool {
+    // The artifact whose nonce the chips return, and the pool serving it inside
+    // the emulator, which the firmware's settings name without --pool.
+    let artifact = match &args.artifact {
+        Some(path) => Some(crate::artifact::Artifact::open(path).unwrap_or_else(|e| {
+            eprintln!("--artifact: {e}");
+            std::process::exit(2);
+        })),
+        None => args
+            .artifact_pool
+            .is_some()
+            .then(crate::artifact::Artifact::built_in),
+    };
+    if let Some(artifact) = &artifact {
+        let _ = emu::SOLUTION.set(artifact.header);
+    }
+    let artifact_pool = args.artifact_pool.as_ref().map(|addr| {
+        let artifact = artifact.clone().expect("an artifact to serve");
+        let listening =
+            crate::pool::start(addr, artifact, crate::pool::DIFFICULTY).unwrap_or_else(|e| {
+                eprintln!("--artifact-pool: {e}");
+                std::process::exit(2);
+            });
+        eprintln!("artifact pool listening on {listening}");
+        listening
+    });
+    let pool = args.pool.clone().or_else(|| {
+        artifact_pool.map(|a| match a.ip() {
+            ip if ip.is_unspecified() || ip.is_loopback() => format!("127.0.0.1:{}", a.port()),
+            _ => a.to_string(),
+        })
+    });
+    if let Some(text) = &pool {
         match parse_pool(text) {
             Ok((host, port)) => {
                 let _ = emu::POOL.set(Some(crate::nvs::Pool {

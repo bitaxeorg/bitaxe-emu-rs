@@ -62,6 +62,7 @@ rustPlatform.buildRustPackage {
       ../src
       (lib.fileset.fileFilter (file: file.hasExt "png") ../assets)
       ../assets/esp32s3-bootloader.bin
+      ../artifacts/block-756951.json
     ];
   };
 

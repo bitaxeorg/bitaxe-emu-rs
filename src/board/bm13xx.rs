@@ -8,12 +8,15 @@
 //! ticket difficulties a nonce is rare. Jobs made of midstates (BM1397) keep the
 //! chips working (their power) but are not hashed.
 //!
+//! Given a solved block header ([`Chain::solution`]), the chips return its nonce
+//! and version bits at once when they get its work, once.
+//!
 //! While a chip has work, its hash counters (one per domain and their total)
 //! advance at the rate of its PLL frequency and small cores, one count per 2^32
 //! hashes, as a healthy chip's do. The BM1397 has no such counters: it reports
 //! its hashrate in HASH_RATE instead, in hashes per second / 2^20.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use sha2::{Digest, Sha256};
 
@@ -208,6 +211,8 @@ fn extra_zero_bits(hash: &[u8; 32], difficulty: u64) -> u32 {
 struct Job {
     header: [u8; 80],
     next_nonce: u64,
+    /// The solved header of this work, its nonce not returned yet.
+    solution: Option<[u8; 80]>,
 }
 
 struct Chip {
@@ -250,6 +255,12 @@ pub struct Chain {
     pub hashes: u64,
     pub nonces_found: u64,
     pub jobs_received: u64,
+    /// A solved block header: when the chips get its work, they return its
+    /// nonce and version bits at once instead of searching for them.
+    pub solution: Option<[u8; 80]>,
+    /// The headers of the work whose solution was returned, so that the same
+    /// work sent again finds nothing.
+    solved: HashSet<[u8; 80]>,
     /// Time of the last [`Chain::update`], s.
     last_update: Option<f64>,
 }
@@ -281,6 +292,8 @@ impl Chain {
             hashes: 0,
             nonces_found: 0,
             jobs_received: 0,
+            solution: None,
+            solved: HashSet::new(),
             last_update: None,
         };
         chain.chips = (0..count).map(|_| chain.reset_chip()).collect();
@@ -329,6 +342,20 @@ impl Chain {
         self.chips
             .first()
             .is_some_and(|c| c.regs.get(&VERSION_ROLLING).copied().unwrap_or(0) & (1 << 31) != 0)
+    }
+
+    /// The version bits the chips roll: none until version rolling is on.
+    fn version_mask(&self) -> u32 {
+        let reg = self
+            .chips
+            .first()
+            .and_then(|c| c.regs.get(&VERSION_ROLLING).copied())
+            .unwrap_or(0);
+        if reg & (1 << 31) != 0 {
+            (reg & 0xffff) << 13
+        } else {
+            0
+        }
     }
 
     /// The chips have work.
@@ -462,11 +489,21 @@ impl Chain {
         }
         header[68..72].copy_from_slice(ntime);
         header[72..76].copy_from_slice(nbits);
+        // The work of the solved header, the version outside the rolled bits
+        // included, and not solved already.
+        let mask = self.version_mask();
+        let version = |h: &[u8; 80]| u32::from_le_bytes(h[0..4].try_into().unwrap()) & !mask;
+        let solution = self.solution.filter(|s| {
+            s[4..76] == header[4..76]
+                && version(s) == version(&header)
+                && !self.solved.contains(&header)
+        });
         self.jobs.insert(
             job_id,
             Job {
                 header,
                 next_nonce: 0,
+                solution,
             },
         );
         self.current_job = Some(job_id);
@@ -491,6 +528,19 @@ impl Chain {
         let Some(job) = self.jobs.get_mut(&id) else {
             return;
         };
+        // The solved header's work: its nonce at once.
+        if let Some(solved) = job.solution.take() {
+            self.solved.insert(job.header);
+            let nonce = u32::from_le_bytes(solved[76..80].try_into().unwrap());
+            let version = u32::from_le_bytes(solved[0..4].try_into().unwrap());
+            let hash: [u8; 32] = Sha256::digest(Sha256::digest(solved)).into();
+            let extra = extra_zero_bits(&hash, difficulty);
+            let response = self.nonce_response(id, nonce, version & self.version_mask(), extra);
+            self.tx.extend(response);
+            self.nonces_found += 1;
+            self.hashes += self.hash_budget;
+            return;
+        }
         let mut found = Vec::new();
         for _ in 0..self.hash_budget {
             if job.next_nonce >= 1 << 32 {
@@ -659,6 +709,7 @@ mod tests {
             Job {
                 header: [0; 80],
                 next_nonce: 0,
+                solution: None,
             },
         );
         chain.current_job = Some(0);
@@ -833,5 +884,45 @@ mod tests {
                 assert_eq!(b67 >> (sb + 5), 11, "{what}");
             }
         }
+    }
+
+    #[test]
+    fn the_solved_header_returns_its_nonce_at_once() {
+        // The solution rolls version bits 13 to 15; the work comes without them.
+        let mut solved = genesis();
+        solved[0..4].copy_from_slice(&0x0000_e001u32.to_le_bytes());
+        let mut work = genesis();
+        work[76..80].fill(0);
+        let mut chain = Chain::new(Asic::Bm1370, 1);
+        chain.solution = Some(solved);
+        chain.hash_budget = 1;
+        chain.set_reset(false);
+        chain.receive(&command(0x51, 0, VERSION_ROLLING, Some(0x8000_ffff)));
+        chain.receive(&job_frame(0x18, &work));
+        chain.update(0.0);
+        let r: Vec<u8> = chain.tx.drain(..).collect();
+        assert_eq!(r.len(), 11);
+        assert_eq!(crc5(&r[2..]), 0);
+        assert_eq!(
+            u32::from_le_bytes(r[2..6].try_into().unwrap()),
+            GENESIS_NONCE
+        );
+        assert_eq!(u16::from_be_bytes([r[8], r[9]]), 0b111, "bits 13 to 15");
+        // Once only, even when the same work comes again.
+        chain.update(0.1);
+        chain.receive(&job_frame(0x20, &work));
+        chain.update(0.2);
+        assert!(chain.tx.is_empty());
+        // Other work, here another version outside the rolled bits, is searched.
+        let mut other = work;
+        other[0] = 2;
+        let mut chain = Chain::new(Asic::Bm1370, 1);
+        chain.solution = Some(solved);
+        chain.hash_budget = 1;
+        chain.set_reset(false);
+        chain.receive(&command(0x51, 0, VERSION_ROLLING, Some(0x8000_ffff)));
+        chain.receive(&job_frame(0x18, &other));
+        chain.update(0.0);
+        assert!(chain.tx.is_empty());
     }
 }

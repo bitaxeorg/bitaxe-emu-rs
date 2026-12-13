@@ -56,7 +56,7 @@ The models:
 | TPS546D24A (PMBus 0x24) | commands read back; IC_DEVICE_ID; VIN, VOUT, IOUT and temperature telemetry; output on/off |
 | TPS40305 + DS4432 (0x48) + INA260 (0x40) | the output voltage from the DAC current into the feedback divider, PWR_EN on GPIO10; input voltage, current and power; the output voltage on ADC1 (GPIO2) |
 | EMC2101 (0x4C), EMC2103 (0x2E), EMC2302 (0x2F), TMP1075 (0x4A, 0x4B) | register files; internal, diode and board temperatures; fan tachometers from the fan drives |
-| BM13xx chain on UART1, NRST on GPIO1 | CHIP_ID enumeration, address assignment along the chain, registers, PLL frequency, version-rolling response format, jobs; nonces searched on the host within a small hash budget; hash counters (each domain, total) at the rate of the PLL frequency and small cores while the chips have work |
+| BM13xx chain on UART1, NRST on GPIO1 | CHIP_ID enumeration, address assignment along the chain, registers, PLL frequency, version-rolling response format, jobs; nonces searched on the host within a small hash budget, or a solved block's returned at once (`--artifact`); hash counters (each domain, total) at the rate of the PLL frequency and small cores while the chips have work |
 | Power and heat | chip power from voltage (per domain), frequency and activity; heatsinks with a fan-dependent thermal resistance; regulator and board temperatures; input power |
 | BOOT and RESET buttons | GPIO0 and chip enable, clickable on the board picture |
 
@@ -117,6 +117,8 @@ An option or its variable overrides the choice kept from the window.
 | `--pool <host[:port]>` (a Stratum V1 pool written into the NVS settings before boot, as ESP-Miner's `pool_N` objects, read since v2.15.0 and by esp-miner-rs, and its older `stratum*` keys, with the emulated access point as the Wi-Fi settings; port 3333 by default; `127.0.0.1`/`localhost` mean this host, seen from the chip as 10.0.2.2) | `BITAXE_EMU_POOL` | — |
 | `--pool-user <name>` (worker name for `--pool`, default `bitaxe-emu`) | `BITAXE_EMU_POOL_USER` | — |
 | `--pool-pass <password>` (password for `--pool`, default `x`) | `BITAXE_EMU_POOL_PASS` | — |
+| `--artifact <file>` (an ArtifactPool block artifact, JSON, checked when loaded: the chips return its nonce when they get its work, from a pool serving it) | `BITAXE_EMU_ARTIFACT` | — |
+| `--artifact-pool [addr]` (serve `--artifact`, or block 756951 built in, from a Stratum V1 pool inside the emulator, on `127.0.0.1:0` by default; without `--pool`, the firmware's pool settings name it) | `BITAXE_EMU_ARTIFACT_POOL` | — |
 | `--wifi-trace` (log every Wi-Fi frame, with the ARP, IPv4, UDP and TCP headers of the data frames) | `BITAXE_EMU_WIFI_TRACE` | — |
 | `--persist [true\|false]` (write the flash back to its file when the emulator stops, keeping the settings the firmware saved) | `BITAXE_EMU_PERSIST` | Settings |
 | `--display-png <file>` (where to save the display's image) | `BITAXE_EMU_DISPLAY_PNG` | Settings, Save as PNG |
@@ -147,6 +149,35 @@ flash file the settings are kept in that file, as with `--skip-self-test`. The
 pool's difficulty still decides how rarely a nonce is found (see Limits): the
 connection, authorization, version rolling and work are the pool's, the
 hashing stays the host's.
+
+### Replaying a solved block
+
+[ArtifactPool](https://github.com/256foundation/ArtifactPool) serves solved
+mainnet blocks as mining jobs and reports a rediscovery when a miner submits
+the historical header. Given the same block artifact, `--artifact <file>`, the
+emulated chips return the block's nonce, with its version bits, as soon as they
+get its work (the same previous block, merkle root, time and bits, so the first
+extranonce2 of its coinbase), where the host's search would never find it: the
+whole mining loop runs at the pool's real difficulty, from the job to the
+submitted share. `--artifact-pool` runs such a pool inside the emulator, on a
+thread of the host, serving `--artifact` or block 756951, the mainnet block with
+the lowest hash, built in, at difficulty 256 with version bits 13 to 15 to
+roll (ArtifactPool's settings for the Gamma 601); without `--pool`, the
+firmware's settings name it.
+
+```bash
+# The pool inside the emulator, block 756951:
+bitaxe-emu --board 601 --firmware esp-miner-release --artifact-pool \
+  --skip-self-test --headless 30
+# artifact pool: bitaxe-emu found block 756951 again, 0000000000000000000000005d6f06154c8685146aa7bc3dc9843876c9cefd0f (share difficulty 5.0542e19)
+# ArtifactPool itself serving block 845123, in another terminal:
+artifact-pool --artifact artifacts/block-845123.json --version-mask 0000e000
+bitaxe-emu --board 601 --firmware esp-miner-release --pool 127.0.0.1:3333 \
+  --artifact path/to/ArtifactPool/artifacts/block-845123.json --skip-self-test --headless 30
+```
+
+The chips "find" the nonce because it is known: it is not hashing, and any
+other share stays the host's search (see Limits).
 
 ### Wi-Fi
 

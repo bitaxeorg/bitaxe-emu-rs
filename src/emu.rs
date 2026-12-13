@@ -24,6 +24,9 @@ pub static SKIP_SELF_TEST: std::sync::atomic::AtomicBool =
 pub static NVS_IMAGE: std::sync::OnceLock<(String, Vec<u8>)> = std::sync::OnceLock::new();
 /// The Stratum V1 pool written into the settings before boot (`--pool`).
 pub static POOL: std::sync::OnceLock<Option<crate::nvs::Pool>> = std::sync::OnceLock::new();
+/// A solved block header whose nonce the ASIC chain returns when it gets its
+/// work (`--artifact`).
+pub static SOLUTION: std::sync::OnceLock<[u8; 80]> = std::sync::OnceLock::new();
 
 /// Lines of log kept for the GUI.
 const LOG_LINES: usize = 200;
@@ -113,6 +116,7 @@ impl Emulator {
         if let Some(Some(cfg)) = NETWORK.get() {
             board.machine.soc.air = Some(Box::new(esp32s3_rax::net::Network::new(cfg.clone())));
         }
+        board.chain.solution = SOLUTION.get().copied();
         let nvs = NVS_IMAGE.get().map(|(name, image)| {
             match crate::nvs::replace(&mut board.machine.periph().flash.data, image) {
                 Ok(_) => format!("the nvs partition replaced by {name} (--nvs)"),
