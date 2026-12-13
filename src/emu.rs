@@ -22,6 +22,8 @@ pub static SKIP_SELF_TEST: std::sync::atomic::AtomicBool =
 /// An NVS partition image (its file's name, its bytes) written in place of the
 /// flash's before boot.
 pub static NVS_IMAGE: std::sync::OnceLock<(String, Vec<u8>)> = std::sync::OnceLock::new();
+/// The Stratum V1 pool written into the settings before boot (`--pool`).
+pub static POOL: std::sync::OnceLock<Option<crate::nvs::Pool>> = std::sync::OnceLock::new();
 
 /// Lines of log kept for the GUI.
 const LOG_LINES: usize = 200;
@@ -119,6 +121,25 @@ impl Emulator {
         });
         let self_test_cleared = SKIP_SELF_TEST.load(std::sync::atomic::Ordering::Relaxed)
             && crate::nvs::set_unsigned(&mut board.machine.periph().flash.data, "selftest", 0) > 0;
+        // With a pool, also write the credentials of the emulated access point
+        // as the Wi-Fi settings, so a firmware that has none joins it and
+        // reaches the pool without a setup through its web server.
+        let pool_line = POOL.get().and_then(|p| p.as_ref()).map(|pool| {
+            let wifi = NETWORK
+                .get()
+                .and_then(|n| n.as_ref())
+                .map(|cfg| (cfg.ssid.as_str(), cfg.passphrase.as_deref().unwrap_or("")));
+            match crate::nvs::set_pool(&mut board.machine.periph().flash.data, pool, wifi) {
+                Ok(n) => {
+                    let wifi = if wifi.is_some() { ", Wi-Fi set to the emulated access point" } else { "" };
+                    format!(
+                        "the pool {}:{} (user {}) written to the settings ({n} items){wifi} (--pool)",
+                        pool.host, pool.port, pool.user
+                    )
+                }
+                Err(e) => format!("--pool {}:{}: {e}", pool.host, pool.port),
+            }
+        });
         let mut emulator = Emulator {
             board,
             logs: Logs::new(elf),
@@ -135,6 +156,9 @@ impl Emulator {
         }
         if self_test_cleared {
             emulator.push_log("cleared the self-test flag in the NVS (--skip-self-test)".into());
+        }
+        if let Some(line) = pool_line {
+            emulator.push_log(line);
         }
         emulator
     }

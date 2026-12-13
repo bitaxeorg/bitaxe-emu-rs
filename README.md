@@ -114,6 +114,9 @@ An option or its variable overrides the choice kept from the window.
 | `--no-wifi` (no network around the chip) | `BITAXE_EMU_NO_WIFI` | — |
 | `--skip-self-test` (clear ESP-Miner's factory self-test flag, `selftest` in the NVS of the flash, before boot) | `BITAXE_EMU_SKIP_SELF_TEST` | — |
 | `--nvs <file>` (an NVS partition image, a backup read from a board or one made by ESP-IDF's `nvs_partition_gen`, written in place of the flash's before boot, the rest of the partition erased; kept in the flash file with `--persist`) | `BITAXE_EMU_NVS` | — |
+| `--pool <host[:port]>` (a Stratum V1 pool written into the NVS settings before boot, as ESP-Miner's `pool_N` objects, read since v2.15.0 and by esp-miner-rs, and its older `stratum*` keys, with the emulated access point as the Wi-Fi settings; port 3333 by default; `127.0.0.1`/`localhost` mean this host, seen from the chip as 10.0.2.2) | `BITAXE_EMU_POOL` | — |
+| `--pool-user <name>` (worker name for `--pool`, default `bitaxe-emu`) | `BITAXE_EMU_POOL_USER` | — |
+| `--pool-pass <password>` (password for `--pool`, default `x`) | `BITAXE_EMU_POOL_PASS` | — |
 | `--wifi-trace` (log every Wi-Fi frame, with the ARP, IPv4, UDP and TCP headers of the data frames) | `BITAXE_EMU_WIFI_TRACE` | — |
 | `--persist [true\|false]` (write the flash back to its file when the emulator stops, keeping the settings the firmware saved) | `BITAXE_EMU_PERSIST` | Settings |
 | `--display-png <file>` (where to save the display's image) | `BITAXE_EMU_DISPLAY_PNG` | Settings, Save as PNG |
@@ -126,7 +129,24 @@ espflash save-image --chip esp32s3 --merge --flash-size 16mb \
 bitaxe-emu --flash esp-miner-rs-bitaxe-601.bin --elf esp-miner-rs --headless 10
 # The newest esp-miner-rs CI build for the GammaHex:
 BITAXE_EMU_FIRMWARE=esp-miner-rs BITAXE_EMU_BOARD=1300 bitaxe-emu
+# Mining on a Stratum V1 pool listening on this machine, headless for 30 s:
+bitaxe-emu --board 601 --firmware esp-miner-release \
+  --pool 127.0.0.1:3333 --pool-user bitaxe-01 --skip-self-test --headless 30
 ```
+
+`--pool` writes the pool, and the emulated access point's name and passphrase
+as the Wi-Fi settings, into the flash's NVS before boot, in both pool formats:
+the `pool_1` and `pool_2` objects with their indices, which ESP-Miner reads
+since v2.15.0 and esp-miner-rs too, and the `stratum*` and `fbstratum*` keys of
+the earlier releases, primary and fallback both set to it. It marks the items
+it replaces erased and opens a new NVS page when the active one fills, always
+leaving a page free as ESP-IDF requires; a partition too full for them is left
+as it was. The host is the one the chip sees: `127.0.0.1` and `localhost`
+become 10.0.2.2, the host through the emulated router; with `--persist` on a
+flash file the settings are kept in that file, as with `--skip-self-test`. The
+pool's difficulty still decides how rarely a nonce is found (see Limits): the
+connection, authorization, version rolling and work are the pool's, the
+hashing stays the host's.
 
 ### Wi-Fi
 

@@ -95,6 +95,20 @@ struct Args {
     /// the rest of the partition erased; with --persist, kept in the flash file.
     #[arg(long, env = "BITAXE_EMU_NVS")]
     nvs: Option<PathBuf>,
+    /// Stratum V1 pool to mine on, `host[:port]` (3333 by default), written into
+    /// the firmware's NVS settings before boot in both formats (the `pool_N`
+    /// objects of ESP-Miner since v2.15.0 and of esp-miner-rs, and the older
+    /// `stratum*` keys), with the emulated access point as the Wi-Fi settings.
+    /// `127.0.0.1` and `localhost` become `10.0.2.2`, the host seen from the
+    /// chip: `--pool 127.0.0.1:3333` mines on a pool listening on this machine.
+    #[arg(long, env = "BITAXE_EMU_POOL")]
+    pool: Option<String>,
+    /// Worker name sent to the pool (`--pool`).
+    #[arg(long, env = "BITAXE_EMU_POOL_USER", default_value = "bitaxe-emu")]
+    pool_user: String,
+    /// Password sent to the pool (`--pool`).
+    #[arg(long, env = "BITAXE_EMU_POOL_PASS", default_value = "x")]
+    pool_pass: String,
     /// No Wi-Fi network around the chip.
     #[arg(long, env = "BITAXE_EMU_NO_WIFI")]
     no_wifi: bool,
@@ -116,6 +130,30 @@ fn parse_passphrase(s: &str) -> Result<String, String> {
     }
 }
 
+/// Parses `--pool host[:port]`: the port defaults to 3333 and a loopback host
+/// becomes 10.0.2.2, the host from the chip (through the emulated router).
+fn parse_pool(text: &str) -> Result<(String, u16), String> {
+    let (host, port) = match text.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            let port = port
+                .parse()
+                .map_err(|_| format!("bad pool port in {text:?}"))?;
+            (host.to_string(), port)
+        }
+        _ => (text.to_string(), 3333),
+    };
+    if host.is_empty() || host.bytes().any(|b| b == b':' || b.is_ascii_whitespace()) {
+        return Err(format!("bad pool {text:?}: write it host[:port]"));
+    }
+    let host = if matches!(host.as_str(), "127.0.0.1" | "localhost") {
+        eprintln!("pool {text}: the chip sees this host as 10.0.2.2, mining on 10.0.2.2:{port}");
+        "10.0.2.2".into()
+    } else {
+        host
+    };
+    Ok((host, port))
+}
+
 fn main() {
     let args = Args::parse();
     if let (Some(dump), Some(elf)) = (&args.decode_rtt, &args.elf) {
@@ -130,6 +168,22 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("--nvs {}: {e}", path.display());
+                std::process::exit(2);
+            }
+        }
+    }
+    if let Some(text) = &args.pool {
+        match parse_pool(text) {
+            Ok((host, port)) => {
+                let _ = emu::POOL.set(Some(crate::nvs::Pool {
+                    host,
+                    port,
+                    user: args.pool_user.clone(),
+                    pass: args.pool_pass.clone(),
+                }));
+            }
+            Err(e) => {
+                eprintln!("--pool: {e}");
                 std::process::exit(2);
             }
         }
