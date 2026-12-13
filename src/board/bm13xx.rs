@@ -255,6 +255,18 @@ pub struct Chain {
 }
 
 impl Chain {
+    /// [`Chain::new`] with the hash budget of `BITAXE_EMU_HASH_BUDGET`, when set.
+    pub fn from_env(asic: Asic, count: usize) -> Self {
+        let mut chain = Chain::new(asic, count);
+        if let Some(budget) = std::env::var("BITAXE_EMU_HASH_BUDGET")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            chain.hash_budget = budget;
+        }
+        chain
+    }
+
     pub fn new(asic: Asic, count: usize) -> Self {
         let mut chain = Chain {
             asic,

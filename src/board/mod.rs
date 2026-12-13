@@ -351,7 +351,7 @@ impl Board {
             regulator,
             fans,
             screen,
-            chain: Chain::new(spec.asic, spec.chips),
+            chain: Chain::from_env(spec.asic, spec.chips),
             thermal: Thermal::new(spec.chips, spec.fans()),
             readings: Readings {
                 input_v: spec.input_v,

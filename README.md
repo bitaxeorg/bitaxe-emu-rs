@@ -178,7 +178,9 @@ clock, and `BITAXE_EMU_REALTIME=1` does the same for a headless run. The
 beacons of the chip's own access point are not emulated (its clients find it by
 probing).
 
-Debugging aids, all optional: `BITAXE_EMU_SCRIPT="2.0:boot_down,4.6:boot_up,6:reset"`
+Debugging aids, all optional: `BITAXE_EMU_HASH_BUDGET=<hashes>` sets the nonces
+the host tries per update of the chain (2000 by default; a larger budget finds
+more nonces and slows the run), `BITAXE_EMU_SCRIPT="2.0:boot_down,4.6:boot_up,6:reset"`
 presses buttons at given times in headless runs, `BITAXE_EMU_MMIO_LOG=1` prints
 the last peripheral accesses, `BITAXE_EMU_PROFILE=1` samples the call chains,
 `ESP32S3_I2C_TRACE=1` traces the I2C command lists,
