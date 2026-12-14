@@ -1,4 +1,4 @@
-//! Changes to the settings ESP-IDF's NVS keeps in the flash image.
+//! Reading and changing the settings ESP-IDF's NVS keeps in the flash image.
 //!
 //! The partition table at 0x8000 gives the `nvs` partition: pages of 4 KB, each
 //! a 32-byte header, a 32-byte bitmap of the entry states (two bits each, 2 for
@@ -369,36 +369,48 @@ impl<'a> Appender<'a> {
     }
 
     fn write_string(&mut self, ns: u8, key: &str, value: &str) -> Result<(), String> {
+        // A string item holds the string with its trailing NUL.
+        let mut data = value.as_bytes().to_vec();
+        data.push(0);
+        self.write_sized(ns, TYPE_SZ, 0xff, key, &data)
+    }
+
+    /// Writes a sized item (a string, a blob or a blob's chunk `chunk`): its
+    /// header entry, then `data` in whole entries of raw bytes.
+    fn write_sized(
+        &mut self,
+        ns: u8,
+        ty: u8,
+        chunk: u8,
+        key: &str,
+        data: &[u8],
+    ) -> Result<(), String> {
         if key.len() > 15 {
             return Err(format!("nvs key {key:?} is longer than 15 characters"));
         }
-        // Sized items hold the string with its trailing NUL; the data follows
-        // in whole entries of raw bytes.
-        let mut data = value.as_bytes().to_vec();
-        data.push(0);
         let span = 1 + data.len().div_ceil(ENTRY);
         self.ensure(span)?;
         let first = self.next;
         let at = self.page + 64 + first * ENTRY;
-        let crc = crc32(&data);
+        let crc = crc32(data);
         {
             let entry = &mut self.flash[at..at + ENTRY];
             entry.fill(0xff);
             entry[0] = ns;
-            entry[1] = TYPE_SZ;
-            entry[2] = u8::try_from(span).map_err(|_| "nvs string too long".to_string())?;
-            entry[3] = 0xff;
+            entry[1] = ty;
+            entry[2] = u8::try_from(span).map_err(|_| "nvs item too long".to_string())?;
+            entry[3] = chunk;
             Self::key_field(entry, key);
             entry[24..26].copy_from_slice(&(data.len() as u16).to_le_bytes());
             entry[26..28].copy_from_slice(&0xffffu16.to_le_bytes());
             entry[28..32].copy_from_slice(&crc.to_le_bytes());
         }
         self.stamp(at);
-        for (j, chunk) in data.chunks(ENTRY).enumerate() {
+        for (j, part) in data.chunks(ENTRY).enumerate() {
             let at = self.page + 64 + (first + 1 + j) * ENTRY;
             let entry = &mut self.flash[at..at + ENTRY];
             entry.fill(0xff);
-            entry[..chunk.len()].copy_from_slice(chunk);
+            entry[..part.len()].copy_from_slice(part);
         }
         for k in 0..span {
             set_entry_state(self.flash, self.page, first + k, STATE_WRITTEN);
@@ -490,6 +502,185 @@ fn write_pool(flash: &mut [u8], pool: &Pool, wifi: Option<(&str, &str)>) -> Resu
     app.write_primitive(ns, TYPE_U16, "sec_idx", &1u16.to_le_bytes())?;
     app.write_primitive(ns, TYPE_U16, "usefbstartum", &0u16.to_le_bytes())?;
     Ok(app.written)
+}
+
+/// Bytes of a blob its display shows.
+const BLOB_SHOWN: usize = 32;
+
+/// The value of an NVS item.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Unsigned(u64),
+    Signed(i64),
+    Str(String),
+    Blob(Vec<u8>),
+}
+
+impl std::fmt::Display for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Value::Unsigned(v) => write!(f, "{v}"),
+            Value::Signed(v) => write!(f, "{v}"),
+            Value::Str(s) => write!(f, "{s:?}"),
+            Value::Blob(b) => {
+                write!(f, "blob of {} bytes", b.len())?;
+                for (i, byte) in b.iter().take(BLOB_SHOWN).enumerate() {
+                    write!(f, "{}{byte:02x}", if i == 0 { ": " } else { " " })?;
+                }
+                if b.len() > BLOB_SHOWN {
+                    write!(f, " ...")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// An item of the `nvs` partition.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub namespace: String,
+    pub key: String,
+    pub value: Value,
+}
+
+const TYPE_BLOB: u8 = 0x41;
+const TYPE_BLOB_DATA: u8 = 0x42;
+const TYPE_BLOB_INDEX: u8 = 0x48;
+
+/// An item read from its entries: a value, or the index of a blob stored in
+/// chunks, which gives its size, its chunk count and its first chunk index.
+enum Read {
+    Value(Value),
+    BlobIndex { size: usize, count: u8, start: u8 },
+}
+
+/// The items of the `nvs` partition as ESP-IDF reads them: the written entries
+/// whose CRCs verify, on the initialised pages in sequence order, a later copy
+/// of an item replacing an earlier one; sorted by namespace, then key. A blob
+/// stored in chunks is joined from the chunks its index lists.
+pub fn items(flash: &[u8]) -> Result<Vec<Item>, String> {
+    use std::collections::BTreeMap;
+
+    let (offset, size) = partition(flash).ok_or("the flash has no nvs partition")?;
+    let mut pages: Vec<(u32, usize)> = (offset..offset + size)
+        .step_by(PAGE)
+        .filter(|&p| p + PAGE <= flash.len())
+        .filter(|&p| ![PAGE_UNINITIALIZED, 0].contains(&page_state(flash, p)))
+        .map(|p| {
+            (
+                u32::from_le_bytes(flash[p + 4..p + 8].try_into().unwrap()),
+                p,
+            )
+        })
+        .collect();
+    pages.sort();
+
+    let mut namespaces = BTreeMap::new();
+    let mut read = BTreeMap::new();
+    let mut chunks = BTreeMap::new();
+    for &(_, page) in &pages {
+        let mut i = 0;
+        while i < ENTRIES {
+            if entry_state(flash, page, i) != STATE_WRITTEN {
+                i += 1;
+                continue;
+            }
+            let at = page + 64 + i * ENTRY;
+            let e = &flash[at..at + ENTRY];
+            let span = usize::from(e[2]);
+            if span == 0 || i + span > ENTRIES {
+                i += 1;
+                continue;
+            }
+            i += span;
+            if u32::from_le_bytes(e[4..8].try_into().unwrap()) != entry_crc(e) {
+                continue;
+            }
+            let key = String::from_utf8_lossy(entry_key(e)).into_owned();
+            let (ns, ty, data) = (e[0], e[1], &e[24..32]);
+            if ns == 0 {
+                // A namespace: its name and the index its items carry.
+                if ty == TYPE_U8 {
+                    namespaces.insert(data[0], key);
+                }
+                continue;
+            }
+            let item = match ty {
+                0x01 | 0x02 | 0x04 | 0x08 | 0x11 | 0x12 | 0x14 | 0x18 => {
+                    let width = usize::from(ty & 0x0f);
+                    let mut le = [0u8; 8];
+                    le[..width].copy_from_slice(&data[..width]);
+                    let v = u64::from_le_bytes(le);
+                    if ty & 0x10 == 0 {
+                        Read::Value(Value::Unsigned(v))
+                    } else {
+                        let shift = 64 - 8 * width as u32;
+                        Read::Value(Value::Signed(((v << shift) as i64) >> shift))
+                    }
+                }
+                TYPE_SZ | TYPE_BLOB | TYPE_BLOB_DATA => {
+                    let len = usize::from(u16::from_le_bytes([data[0], data[1]]));
+                    let raw = &flash[at + ENTRY..at + span * ENTRY];
+                    let Some(raw) = raw.get(..len) else {
+                        continue;
+                    };
+                    if crc32(raw) != u32::from_le_bytes(data[4..8].try_into().unwrap()) {
+                        continue;
+                    }
+                    match ty {
+                        TYPE_SZ => {
+                            let s = String::from_utf8_lossy(raw);
+                            Read::Value(Value::Str(s.trim_end_matches('\0').to_string()))
+                        }
+                        TYPE_BLOB => Read::Value(Value::Blob(raw.to_vec())),
+                        _ => {
+                            chunks.insert((ns, key, e[3]), raw.to_vec());
+                            continue;
+                        }
+                    }
+                }
+                TYPE_BLOB_INDEX => Read::BlobIndex {
+                    size: u32::from_le_bytes(data[..4].try_into().unwrap()) as usize,
+                    count: data[4],
+                    start: data[5],
+                },
+                _ => continue,
+            };
+            read.insert((ns, key), item);
+        }
+    }
+
+    let mut items = Vec::new();
+    for ((ns, key), item) in read {
+        let value = match item {
+            Read::Value(value) => value,
+            Read::BlobIndex { size, count, start } => {
+                let mut blob = Vec::new();
+                for chunk in (0..count).map(|k| start.wrapping_add(k)) {
+                    match chunks.get(&(ns, key.clone(), chunk)) {
+                        Some(data) => blob.extend_from_slice(data),
+                        None => break,
+                    }
+                }
+                if blob.len() != size {
+                    continue;
+                }
+                Value::Blob(blob)
+            }
+        };
+        let namespace = namespaces
+            .get(&ns)
+            .cloned()
+            .unwrap_or_else(|| format!("#{ns}"));
+        items.push(Item {
+            namespace,
+            key,
+            value,
+        });
+    }
+    items.sort_by(|a, b| (&a.namespace, &a.key).cmp(&(&b.namespace, &b.key)));
+    Ok(items)
 }
 
 #[cfg(test)]
@@ -781,5 +972,100 @@ mod tests {
         });
         assert_eq!(main, Some(2));
         assert_crcs(&f);
+    }
+
+    fn item<'a>(items: &'a [Item], key: &str) -> Option<&'a Value> {
+        items
+            .iter()
+            .find(|i| i.namespace == "main" && i.key == key)
+            .map(|i| &i.value)
+    }
+
+    #[test]
+    fn items_are_the_live_copies() {
+        let mut f = flash();
+        set_pool(&mut f, &pool("public-pool.io", 21496), None).unwrap();
+        set_pool(
+            &mut f,
+            &pool("10.0.2.2", 3333),
+            Some(("bitaxe-emu", "bitaxe-emu")),
+        )
+        .unwrap();
+        let items = items(&f).unwrap();
+        assert_eq!(item(&items, "selftest"), Some(&Value::Unsigned(1)));
+        assert_eq!(item(&items, "stratumport"), Some(&Value::Unsigned(3333)));
+        assert_eq!(
+            item(&items, "stratumurl"),
+            Some(&Value::Str("10.0.2.2".into()))
+        );
+        assert_eq!(
+            items.iter().filter(|i| i.key == "stratumurl").count(),
+            1,
+            "the erased copy is left out"
+        );
+        assert!(items.iter().all(|i| i.namespace == "main"));
+        let keys: Vec<&str> = items.iter().map(|i| i.key.as_str()).collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted);
+    }
+
+    #[test]
+    fn items_skip_entries_whose_crc_fails() {
+        let mut f = flash();
+        // `selftest`'s data changed without its CRC
+        f[0x9000 + 64 + ENTRY + 24] = 2;
+        let items = items(&f).unwrap();
+        assert_eq!(item(&items, "selftest"), None);
+        assert!(items.is_empty());
+        assert!(super::items(&vec![0xff; 0x10000]).is_err());
+    }
+
+    #[test]
+    fn items_read_signed_integers_and_blobs() {
+        let mut f = flash();
+        let mut app = Appender::new(&mut f).unwrap();
+        app.write_primitive(1, 0x11, "i8", &(-5i8).to_le_bytes())
+            .unwrap();
+        app.write_primitive(1, 0x14, "i32", &(-100_000i32).to_le_bytes())
+            .unwrap();
+        app.write_primitive(1, 0x08, "u64", &u64::MAX.to_le_bytes())
+            .unwrap();
+        app.write_primitive(1, 0x18, "i64", &(-2i64).to_le_bytes())
+            .unwrap();
+        app.write_sized(1, TYPE_BLOB, 0xff, "old", &[1, 2, 3])
+            .unwrap();
+        // A blob of 40 bytes in two chunks, numbered from 0, and its index.
+        let blob: Vec<u8> = (0..40).collect();
+        app.write_sized(1, TYPE_BLOB_DATA, 0, "new", &blob[..32])
+            .unwrap();
+        app.write_sized(1, TYPE_BLOB_DATA, 1, "new", &blob[32..])
+            .unwrap();
+        let mut index = 40u32.to_le_bytes().to_vec();
+        index.extend([2, 0]);
+        app.write_primitive(1, TYPE_BLOB_INDEX, "new", &index)
+            .unwrap();
+        // An index whose second chunk is missing.
+        app.write_sized(1, TYPE_BLOB_DATA, 0, "torn", &blob[..32])
+            .unwrap();
+        app.write_primitive(1, TYPE_BLOB_INDEX, "torn", &index)
+            .unwrap();
+        let items = items(&f).unwrap();
+        assert_eq!(item(&items, "i8"), Some(&Value::Signed(-5)));
+        assert_eq!(item(&items, "i32"), Some(&Value::Signed(-100_000)));
+        assert_eq!(item(&items, "u64"), Some(&Value::Unsigned(u64::MAX)));
+        assert_eq!(item(&items, "i64"), Some(&Value::Signed(-2)));
+        assert_eq!(item(&items, "old"), Some(&Value::Blob(vec![1, 2, 3])));
+        assert_eq!(item(&items, "new"), Some(&Value::Blob(blob)));
+        assert_eq!(item(&items, "torn"), None);
+        assert_eq!(
+            Value::Blob(vec![1, 0xab]).to_string(),
+            "blob of 2 bytes: 01 ab"
+        );
+        let long = Value::Blob(vec![0; 40]).to_string();
+        assert!(long.starts_with("blob of 40 bytes: 00 00"), "{long}");
+        assert!(long.ends_with(" 00 ..."), "{long}");
+        assert_eq!(long.matches("00").count(), BLOB_SHOWN);
+        assert_eq!(Value::Str("a\"b".into()).to_string(), r#""a\"b""#);
     }
 }

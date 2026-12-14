@@ -114,6 +114,7 @@ An option or its variable overrides the choice kept from the window.
 | `--no-wifi` (no network around the chip) | `BITAXE_EMU_NO_WIFI` | — |
 | `--skip-self-test` (clear ESP-Miner's factory self-test flag, `selftest` in the NVS of the flash, before boot) | `BITAXE_EMU_SKIP_SELF_TEST` | — |
 | `--nvs <file>` (an NVS partition image, a backup read from a board or one made by ESP-IDF's `nvs_partition_gen`, written in place of the flash's before boot, the rest of the partition erased; kept in the flash file with `--persist`) | `BITAXE_EMU_NVS` | — |
+| `--nvs-dump [prefix]` (after a headless run, print the NVS items as the firmware reads them, `nvs namespace:key = value`, those whose key or `namespace:key` starts with the prefix, all of them without one; `--headless 0` prints those of the flash image without running it) | `BITAXE_EMU_NVS_DUMP` | — |
 | `--pool <host[:port]>` (a Stratum V1 pool written into the NVS settings before boot, as ESP-Miner's `pool_N` objects, read since v2.15.0 and by esp-miner-rs, and its older `stratum*` keys, with the emulated access point as the Wi-Fi settings; port 3333 by default; `127.0.0.1`/`localhost` mean this host, seen from the chip as 10.0.2.2) | `BITAXE_EMU_POOL` | — |
 | `--pool-user <name>` (worker name for `--pool`, default `bitaxe-emu`) | `BITAXE_EMU_POOL_USER` | — |
 | `--pool-pass <password>` (password for `--pool`, default `x`) | `BITAXE_EMU_POOL_PASS` | — |

@@ -97,6 +97,13 @@ struct Args {
     /// the rest of the partition erased; with --persist, kept in the flash file.
     #[arg(long, env = "BITAXE_EMU_NVS")]
     nvs: Option<PathBuf>,
+    /// After a headless run, print the items of the flash's NVS as the firmware
+    /// reads them (`nvs namespace:key = value`): those whose key, or
+    /// `namespace:key`, starts with this prefix, or all of them without one (or
+    /// with an empty one). `--headless 0` prints those of the flash image without
+    /// running it.
+    #[arg(long, env = "BITAXE_EMU_NVS_DUMP", num_args = 0..=1, default_missing_value = "")]
+    nvs_dump: Option<String>,
     /// Stratum V1 pool to mine on, `host[:port]` (3333 by default), written into
     /// the firmware's NVS settings before boot in both formats (the `pool_N`
     /// objects of ESP-Miner since v2.15.0 and of esp-miner-rs, and the older
@@ -364,6 +371,19 @@ fn main() {
     }
     emulator.run_headless(seconds);
     emulator.board.save_flash();
+    if let Some(prefix) = &args.nvs_dump {
+        match nvs::items(&emulator.board.machine.periph().flash.data) {
+            Ok(items) => {
+                for item in items {
+                    let name = format!("{}:{}", item.namespace, item.key);
+                    if item.key.starts_with(prefix.as_str()) || name.starts_with(prefix.as_str()) {
+                        println!("nvs {name} = {}", item.value);
+                    }
+                }
+            }
+            Err(e) => eprintln!("nvs: {e}"),
+        }
+    }
     if let Some(samples) = emulator.pc_samples.as_ref() {
         let mut v: Vec<_> = samples.iter().collect();
         v.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
