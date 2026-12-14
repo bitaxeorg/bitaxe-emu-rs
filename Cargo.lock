@@ -906,7 +906,7 @@ dependencies = [
 [[package]]
 name = "esp32s3-rax"
 version = "0.1.0"
-source = "git+https://github.com/GPTechinno/esp32s3-rax?branch=main#45c252ceecc83e25b116894ccc819731d21de400"
+source = "git+https://github.com/GPTechinno/esp32s3-rax?branch=main#cdd68d5c577a38dd80f8fb51bddeff18cd12db47"
 dependencies = [
  "aes",
  "clap",
