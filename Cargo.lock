@@ -215,6 +215,7 @@ dependencies = [
  "png",
  "serde_json",
  "sha2",
+ "tps546",
  "ureq",
  "zip",
 ]
@@ -874,6 +875,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "embedded-hal"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
+
+[[package]]
+name = "embedded-hal-async"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c4c685bbef7fe13c3c6dd4da26841ed3980ef33e841cddfa15ce8a8fb3f1884"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "emc2101"
 version = "4.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -881,7 +897,7 @@ checksum = "e086ffde9df3c3f82a12c1ba6f28ddf0e7b2b8f194a676025f034f954c052873"
 dependencies = [
  "bounded-integer",
  "fugit",
- "heapless",
+ "heapless 0.9.4",
  "i2c-target",
  "maybe-async-cfg2",
  "rustversion",
@@ -1202,6 +1218,16 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash",
+]
+
+[[package]]
+name = "heapless"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
+dependencies = [
+ "hash32",
+ "stable_deref_trait",
 ]
 
 [[package]]
@@ -2293,6 +2319,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "pmbus-adapter"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84abb4c5159c555afe8a668d0785b4c1804815fe09b9bf9f1fe44f2489a78729"
+dependencies = [
+ "bitflags 2.13.2",
+ "embedded-hal-async",
+ "heapless 0.8.0",
+ "smbus-adapter",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2811,6 +2849,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
+name = "smbus-adapter"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ba1c0f7d9a1b8ddaa7b4451d8047b59c34abca29503325475d7cb72e7fca6ea"
+dependencies = [
+ "embedded-hal-async",
+ "heapless 0.8.0",
+]
+
+[[package]]
 name = "smithay-client-toolkit"
 version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2892,7 +2940,7 @@ dependencies = [
  "byteorder",
  "cfg-if",
  "defmt",
- "heapless",
+ "heapless 0.9.4",
  "managed",
 ]
 
@@ -3177,6 +3225,19 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "tps546"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccf6ab56c765fbb139a80dcac4cfaa6ae9bcf02d2688120171451646bc996cc2"
+dependencies = [
+ "bitflags 2.13.2",
+ "embedded-hal-async",
+ "heapless 0.8.0",
+ "i2c-target",
+ "pmbus-adapter",
+]
 
 [[package]]
 name = "tracing"

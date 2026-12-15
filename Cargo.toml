@@ -20,6 +20,7 @@ clap = { version = "4.6", features = ["derive", "env"] }
 defmt-decoder = "1.2"
 emc2101 = { version = "4.3.0", default-features = false, features = ["model"] }
 emc2103 = { version = "0.1.1", default-features = false, features = ["model"] }
+tps546 = { version = "0.2.0", features = ["model"] }
 goblin = "0.10"
 md-5 = "0.10"
 png = "0.18"

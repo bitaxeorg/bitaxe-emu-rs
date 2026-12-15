@@ -14,8 +14,28 @@ pub enum Vcore {
     /// full-scale resistor `rfs_ohm`), enabled by PWR_EN (GPIO10, active low),
     /// an INA260 on the input and the output on ADC1 (GPIO2).
     Dac { rfs_ohm: f32 },
-    /// TPS546D24A over PMBus.
-    Tps546,
+    /// TPS546D24A over PMBus, and what its pins give it.
+    Tps546(Tps546Pins),
+}
+
+/// What a board's TPS546D24A reads on its strap pins at power-up, and its EN/UVLO pin.
+#[derive(Clone, Copy, Debug)]
+pub struct Tps546Pins {
+    /// VSEL: VOUT_COMMAND, V.
+    pub vout: f32,
+    /// VSEL: VOUT_SCALE_LOOP.
+    pub scale_loop: f32,
+    /// VSEL: VOUT_MIN and VOUT_MAX, V.
+    pub vout_min: f32,
+    pub vout_max: f32,
+    /// MSEL2: STACK_CONFIG, the devices of the stack after this one.
+    pub slaves: u8,
+    /// MSEL2: IOUT_OC_FAULT_LIMIT and IOUT_OC_WARN_LIMIT, A.
+    pub oc_fault: f32,
+    pub oc_warn: f32,
+    /// EN/UVLO is driven by the chips' power enable GPIO, pulled down, instead of a divider of
+    /// the input that holds it high.
+    pub en_gpio: bool,
 }
 
 /// The fan controller and the temperature sensors.
@@ -282,6 +302,53 @@ static NERDAXE_GAIA: Art = nerdaxe_art(
 
 const DAC_80K: Vcore = Vcore::Dac { rfs_ohm: 80_000.0 };
 const DAC_80K6: Vcore = Vcore::Dac { rfs_ohm: 80_600.0 };
+/// VSEL: 68.1 kΩ to AGND alone (1.2 V); MSEL2 shorted to AGND (stand-alone, 52 A / 40 A).
+const TPS546_1V2: Vcore = Vcore::Tps546(Tps546Pins {
+    vout: 1.2,
+    scale_loop: 0.5,
+    vout_min: 0.5,
+    vout_max: 1.5,
+    slaves: 0,
+    oc_fault: 52.0,
+    oc_warn: 40.0,
+    en_gpio: false,
+});
+/// The Hex boards' TPS546, VSEL: 17.8 kΩ to BP1V5 and 31.6 kΩ to AGND (3.4 V); MSEL2: 10 kΩ to
+/// AGND (stand-alone, 39 A / 30 A).
+const TPS546_HEX: Vcore = Vcore::Tps546(Tps546Pins {
+    vout: 3.4,
+    scale_loop: 0.125,
+    vout_min: 2.0,
+    vout_max: 6.0,
+    slaves: 0,
+    oc_fault: 39.0,
+    oc_warn: 30.0,
+    en_gpio: false,
+});
+/// The GammaTurbo's first TPS546, VSEL: 56.2 kΩ to AGND alone (1.15 V); MSEL2 open (two phases,
+/// 52 A / 40 A).
+const TPS546_GT: Vcore = Vcore::Tps546(Tps546Pins {
+    vout: 1.15,
+    scale_loop: 0.5,
+    vout_min: 0.5,
+    vout_max: 1.5,
+    slaves: 1,
+    oc_fault: 52.0,
+    oc_warn: 40.0,
+    en_gpio: false,
+});
+/// The NajaDuo's and GammaHex's first TPS546: VSEL open (1.0 V), MSEL2 open (two phases,
+/// 52 A / 40 A), EN/UVLO on the chips' power enable.
+const TPS546_PWR_EN: Vcore = Vcore::Tps546(Tps546Pins {
+    vout: 1.0,
+    scale_loop: 0.5,
+    vout_min: 0.5,
+    vout_max: 1.5,
+    slaves: 1,
+    oc_fault: 52.0,
+    oc_warn: 40.0,
+    en_gpio: true,
+});
 /// The EMC2103's SHDN_SEL pin without its pull-up resistor, which the board does not fit: the
 /// decode of the largest pull-up, an Intel CPU diode on External Diode 1.
 const SHDN_SEL_OPEN: ShdnSel = ShdnSel::IntelExternal1Eeprom;
@@ -404,17 +471,17 @@ pub static BOARDS: &[Spec] = &[
         "Ultra",
         Bm1366,
         1,
-        Vcore::Tps546,
+        TPS546_1V2,
         EMC2101_DIODE,
         &ULTRA_207,
     ),
     twelve_volts(
-        board(302, "Hex", Bm1366, 6, Vcore::Tps546, Cooling::Emc2302, &HEX),
+        board(302, "Hex", Bm1366, 6, TPS546_HEX, Cooling::Emc2302, &HEX),
         3,
         1,
     ),
     twelve_volts(
-        board(303, "Hex", Bm1366, 6, Vcore::Tps546, Cooling::Emc2302, &HEX),
+        board(303, "Hex", Bm1366, 6, TPS546_HEX, Cooling::Emc2302, &HEX),
         3,
         1,
     ),
@@ -441,7 +508,7 @@ pub static BOARDS: &[Spec] = &[
         "Supra",
         Bm1368,
         1,
-        Vcore::Tps546,
+        TPS546_1V2,
         EMC2101_DIODE,
         &SUPRA_403,
     ),
@@ -450,53 +517,21 @@ pub static BOARDS: &[Spec] = &[
         "Supra",
         Bm1368,
         1,
-        Vcore::Tps546,
+        TPS546_1V2,
         EMC2101_DIODE,
         &SUPRA_403,
     ),
-    board(
-        600,
-        "Gamma",
-        Bm1370,
-        1,
-        Vcore::Tps546,
-        EMC2101_DIODE,
-        &GAMMA,
-    ),
-    board(
-        601,
-        "Gamma",
-        Bm1370,
-        1,
-        Vcore::Tps546,
-        EMC2101_DIODE,
-        &GAMMA,
-    ),
-    board(
-        602,
-        "Gamma",
-        Bm1370,
-        1,
-        Vcore::Tps546,
-        EMC2101_DIODE,
-        &GAMMA,
-    ),
-    board(
-        603,
-        "Gamma",
-        Bm1370,
-        1,
-        Vcore::Tps546,
-        EMC2101_DIODE,
-        &GAMMA,
-    ),
-    // No published GammaDuo design: the Gamma picture stands in.
+    board(600, "Gamma", Bm1370, 1, TPS546_1V2, EMC2101_DIODE, &GAMMA),
+    board(601, "Gamma", Bm1370, 1, TPS546_1V2, EMC2101_DIODE, &GAMMA),
+    board(602, "Gamma", Bm1370, 1, TPS546_1V2, EMC2101_DIODE, &GAMMA),
+    board(603, "Gamma", Bm1370, 1, TPS546_1V2, EMC2101_DIODE, &GAMMA),
+    // No published GammaDuo design: the Gamma picture and regulator pins stand in.
     board(
         650,
         "GammaDuo",
         Bm1370,
         2,
-        Vcore::Tps546,
+        TPS546_1V2,
         EMC2101_DIODE,
         &GAMMA,
     ),
@@ -506,7 +541,7 @@ pub static BOARDS: &[Spec] = &[
             "SupraHex",
             Bm1368,
             6,
-            Vcore::Tps546,
+            TPS546_HEX,
             Cooling::Emc2302,
             &SUPRA_HEX,
         ),
@@ -519,7 +554,7 @@ pub static BOARDS: &[Spec] = &[
             "SupraHex",
             Bm1368,
             6,
-            Vcore::Tps546,
+            TPS546_HEX,
             Cooling::Emc2302,
             &SUPRA_HEX,
         ),
@@ -532,7 +567,7 @@ pub static BOARDS: &[Spec] = &[
             "GammaTurbo",
             Bm1370,
             2,
-            Vcore::Tps546,
+            TPS546_GT,
             Cooling::Emc2103 {
                 diodes: [0, 1],
                 shdn_sel: SHDN_SEL_OPEN,
@@ -550,7 +585,7 @@ pub static BOARDS: &[Spec] = &[
                     "NajaDuo",
                     Bm1373,
                     2,
-                    Vcore::Tps546,
+                    TPS546_PWR_EN,
                     Cooling::Emc2103 {
                         diodes: [0, 1],
                         shdn_sel: SHDN_SEL_OPEN,
@@ -572,7 +607,7 @@ pub static BOARDS: &[Spec] = &[
                     "GammaHex",
                     Bm1370,
                     6,
-                    Vcore::Tps546,
+                    TPS546_PWR_EN,
                     Cooling::Emc2103 {
                         diodes: [0, 3],
                         shdn_sel: ShdnSel::IntelExternal1,
@@ -597,7 +632,7 @@ pub static BOARDS: &[Spec] = &[
             "Gamma",
             Bm1370,
             1,
-            Vcore::Tps546,
+            TPS546_1V2,
             EMC2101_DIODE,
             &NERDAXE_GAMMA,
         ),
@@ -611,7 +646,7 @@ pub static BOARDS: &[Spec] = &[
                     "Gaia",
                     Bm1373,
                     1,
-                    Vcore::Tps546,
+                    TPS546_1V2,
                     EMC2101_DIODE,
                     &NERDAXE_GAIA,
                 ),

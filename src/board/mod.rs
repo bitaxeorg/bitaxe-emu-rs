@@ -15,7 +15,6 @@ pub mod ssd1306;
 pub mod st7789;
 pub mod thermal;
 pub mod tmp1075;
-pub mod tps546;
 
 use std::sync::{Arc, Mutex};
 
@@ -35,7 +34,7 @@ use spec::Spec;
 use st7789::St7789;
 use thermal::Thermal;
 use tmp1075::Tmp1075;
-use tps546::Tps546;
+use tps546::model::Tps546;
 
 /// I2C addresses on the boards.
 pub const TPS546_ADDR: u8 = 0x24;
@@ -170,6 +169,28 @@ fn on_bus(address: u8, part: Box<dyn I2cDevice>) -> Box<dyn I2cDevice> {
         None => eprintln!("I2C 0x{address:02x}: deaf"),
     }
     Box::new(Deaf { part, left: count })
+}
+
+/// The values a TPS546D24A's pins give it: VOUT_COMMAND, VOUT_MIN and VOUT_MAX in VOUT_MODE's
+/// exponent at power-up (-9), VOUT_SCALE_LOOP in LINEAR11 with exponent -7, the overcurrent
+/// limits with exponent -2; its address and its other pins at their defaults.
+fn tps546_straps(pins: spec::Tps546Pins) -> tps546::model::Straps {
+    let vout = |volts: f32| (volts * 512.0).round() as u16;
+    let linear11 = |value: f32, exponent: i32| {
+        (((exponent as u16) & 0x1f) << 11)
+            | (((value * 2f32.powi(-exponent)).round() as u16) & 0x7ff)
+    };
+    tps546::model::Straps {
+        address: TPS546_ADDR,
+        vout_command: vout(pins.vout),
+        vout_scale_loop: linear11(pins.scale_loop, -7),
+        vout_max: vout(pins.vout_max),
+        vout_min: vout(pins.vout_min),
+        iout_oc_fault_limit: linear11(pins.oc_fault, -2),
+        iout_oc_warn_limit: linear11(pins.oc_warn, -2),
+        stack_config: u16::from(pins.slaves),
+        ..tps546::model::Straps::default()
+    }
 }
 
 pub enum Regulator {
@@ -308,9 +329,11 @@ impl Board {
                     rfs_ohm,
                 }
             }
-            spec::Vcore::Tps546 => {
-                let tps = shared(Tps546::new());
-                tps.lock().telemetry.vin = spec.input_v;
+            spec::Vcore::Tps546(pins) => {
+                let mut tps = Tps546::with_straps(tps546_straps(pins));
+                tps.set_input_voltage(spec.input_v);
+                tps.set_control(!pins.en_gpio);
+                let tps = shared(tps);
                 i2c.attach(TPS546_ADDR, on_bus(TPS546_ADDR, Box::new(tps.clone())));
                 Regulator::Tps546(tps)
             }
@@ -434,12 +457,25 @@ impl Board {
         self.machine.periph().gpio.output(gpio)
     }
 
-    /// Output voltage of the core regulator (all domains), V, when on.
-    fn regulator_output(&mut self) -> Option<f32> {
+    /// Runs the core regulator up to the board's time `now_ns`, and gives its output voltage
+    /// (all domains), V, when on.
+    fn regulator_output(&mut self, now_ns: u64) -> Option<f32> {
+        let en_uvlo = match (self.spec.vcore, self.spec.asic_enable) {
+            (spec::Vcore::Tps546(pins), Some(gpio)) if pins.en_gpio => {
+                Some(self.output(gpio) == Some(true))
+            }
+            _ => None,
+        };
         match &self.regulator {
             Regulator::Tps546(tps) => {
-                let tps = tps.lock();
-                tps.output_on().then(|| tps.vout_command())
+                let mut tps = tps.lock();
+                if let Some(high) = en_uvlo {
+                    tps.set_control(high);
+                }
+                let elapsed = now_ns.saturating_sub(tps.now());
+                tps.advance(elapsed);
+                let vout = tps.output_voltage();
+                (vout > 0.0).then_some(vout)
             }
             Regulator::Dac { dac, rfs_ohm, .. } => {
                 let vout = tps40305_vout(dac.lock().current(0, *rfs_ohm));
@@ -452,12 +488,17 @@ impl Board {
     /// Moves the signals between the chip and the board.
     fn exchange(&mut self) {
         let now = self.machine.now;
+        let now_ns = (u128::from(now) * 1_000_000_000 / u128::from(TICK_HZ)) as u64;
         let spec = self.spec;
-        // Core power and the chips' reset line: they run while NRST is high.
-        let vcore = self.regulator_output();
-        let enabled = spec
-            .asic_enable
-            .is_none_or(|gpio| self.output(gpio) == Some(true));
+        // Core power and the chips' reset line: they run while NRST is high. An enable that
+        // drives the regulator's EN/UVLO pin acts through the regulator, which may ignore it.
+        let vcore = self.regulator_output(now_ns);
+        let enabled = match spec.vcore {
+            spec::Vcore::Tps546(pins) if pins.en_gpio => true,
+            _ => spec
+                .asic_enable
+                .is_none_or(|gpio| self.output(gpio) == Some(true)),
+        };
         let vcore = vcore.filter(|_| enabled);
         let nrst = self.output(ASIC_NRST_GPIO).unwrap_or(false);
         self.chain.set_reset(!nrst || vcore.is_none());
@@ -519,9 +560,9 @@ impl Board {
         match &self.regulator {
             Regulator::Tps546(tps) => {
                 let mut tps = tps.lock();
-                tps.telemetry.vin = input_v;
-                tps.telemetry.iout = iout;
-                tps.telemetry.temperature = th.vr_temp;
+                tps.set_input_voltage(input_v);
+                tps.set_load_current(iout);
+                tps.set_temperature(th.vr_temp);
             }
             Regulator::Dac { monitor, .. } => {
                 let mut ina = monitor.lock();
@@ -530,7 +571,6 @@ impl Board {
             }
         }
         // The fan controllers' conversions and fan drivers run up to the board's time.
-        let now_ns = (u128::from(now) * 1_000_000_000 / u128::from(TICK_HZ)) as u64;
         match (&self.fans, spec.cooling) {
             (
                 Fans::Emc2101(emc),
