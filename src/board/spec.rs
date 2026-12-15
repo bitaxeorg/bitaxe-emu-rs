@@ -1,6 +1,8 @@
 //! The boards of the Bitaxe family, and the NerdAxe boards: what each one carries, by board
 //! number (for a NerdAxe, 5000 plus the number of the Bitaxe it is closest to).
 
+use emc2103::model::ShdnSel;
+
 use super::bm13xx::Asic;
 use super::st7789::{MADCTL_MV, MADCTL_MX, MADCTL_MY};
 
@@ -21,8 +23,12 @@ pub enum Cooling {
     /// EMC2101, one fan. `internal_sensor`: the chip temperature is read from
     /// its internal sensor, next to the chip, instead of the chip's diode.
     Emc2101 { internal_sensor: bool },
-    /// EMC2103, one fan, the diodes of two chips (indexes).
-    Emc2103 { diodes: [usize; 2] },
+    /// EMC2103-2, one fan, the diodes of two chips (indexes) on External Diodes 1 and 2, and the
+    /// decode of the pull-up on its SHDN_SEL pin. The TRIP_SET pin is left open (65 °C).
+    Emc2103 {
+        diodes: [usize; 2],
+        shdn_sel: ShdnSel,
+    },
     /// EMC2302, two fans, and two TMP1075 board sensors.
     Emc2302,
 }
@@ -271,6 +277,10 @@ static NERDAXE_GAIA: Art = nerdaxe_art(
 
 const DAC_80K: Vcore = Vcore::Dac { rfs_ohm: 80_000.0 };
 const DAC_80K6: Vcore = Vcore::Dac { rfs_ohm: 80_600.0 };
+/// The EMC2103's SHDN_SEL pin without its pull-up resistor, which the board does not fit: the
+/// decode of the largest pull-up, an Intel CPU diode on External Diode 1.
+const SHDN_SEL_OPEN: ShdnSel = ShdnSel::IntelExternal1Eeprom;
+
 const EMC2101_INTERNAL: Cooling = Cooling::Emc2101 {
     internal_sensor: true,
 };
@@ -510,7 +520,10 @@ pub static BOARDS: &[Spec] = &[
             Bm1370,
             2,
             Vcore::Tps546,
-            Cooling::Emc2103 { diodes: [0, 1] },
+            Cooling::Emc2103 {
+                diodes: [0, 1],
+                shdn_sel: SHDN_SEL_OPEN,
+            },
             &GAMMA_TURBO,
         ),
         1,
@@ -525,7 +538,10 @@ pub static BOARDS: &[Spec] = &[
                     Bm1373,
                     2,
                     Vcore::Tps546,
-                    Cooling::Emc2103 { diodes: [0, 1] },
+                    Cooling::Emc2103 {
+                        diodes: [0, 1],
+                        shdn_sel: SHDN_SEL_OPEN,
+                    },
                     &NAJA_DUO,
                 ),
                 2,
@@ -544,7 +560,10 @@ pub static BOARDS: &[Spec] = &[
                     Bm1370,
                     6,
                     Vcore::Tps546,
-                    Cooling::Emc2103 { diodes: [0, 3] },
+                    Cooling::Emc2103 {
+                        diodes: [0, 3],
+                        shdn_sel: ShdnSel::IntelExternal1,
+                    },
                     &GAMMA_HEX,
                 ),
                 2,

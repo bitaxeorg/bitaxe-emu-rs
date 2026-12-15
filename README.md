@@ -55,7 +55,8 @@ The models:
 | ST7789 1.9" LCD, 320×170 (8-bit parallel bus on LCD_CAM, with DMA) | frame memory, address window, MADCTL access order, RGB565 byte order, inversion, sleep and display on/off; reset, panel power and backlight lines |
 | TPS546D24A (PMBus 0x24) | commands read back; IC_DEVICE_ID; VIN, VOUT, IOUT and temperature telemetry; output on/off |
 | TPS40305 + DS4432 (0x48) + INA260 (0x40) | the output voltage from the DAC current into the feedback divider, PWR_EN on GPIO10; input voltage, current and power; the output voltage on ADC1 (GPIO2) |
-| EMC2101 (0x4C), EMC2103 (0x2E), EMC2302 (0x2F), TMP1075 (0x4A, 0x4B) | register files; internal, diode and board temperatures; fan tachometers from the fan drives |
+| EMC2103-2 (0x2E) | the `emc2103` crate's device model: registers with their power-up values, write masks, read-clear statuses and locks, the SHDN_SEL strap of each board (TRIP_SET open: 65 °C), conversions and limits, the fan driver in its PWM, RPM (FSC) and look-up table modes with spin-up, stall and the 4 s watchdog; the internal sensor at the board temperature, the two chip diodes on External Diodes 1 and 2, nothing on External Diode 3 |
+| EMC2101 (0x4C), EMC2302 (0x2F), TMP1075 (0x4A, 0x4B) | register files; internal, diode and board temperatures; fan tachometers from the fan drives |
 | BM13xx chain on UART1, NRST on GPIO1 | CHIP_ID enumeration, address assignment along the chain, registers, PLL frequency, version-rolling response format, jobs; nonces searched on the host within a small hash budget, or a solved block's returned at once (`--artifact`); hash counters (each domain, total) at the rate of the PLL frequency and small cores while the chips have work |
 | Power and heat | chip power from voltage (per domain), frequency and activity; heatsinks with a fan-dependent thermal resistance; regulator and board temperatures; input power |
 | BOOT and RESET buttons | GPIO0 and chip enable, clickable on the board picture |

@@ -3,8 +3,16 @@
 
 use esp32s3_rax::devices::i2c::I2cDevice;
 
-use super::emc2103::tach_count;
 use super::pointer::Pointer;
+
+/// TACH count for an RPM, the count multiplier given by the range.
+pub fn tach_count(rpm: f32, multiplier: u32) -> u16 {
+    if rpm < 100.0 {
+        0x1fff
+    } else {
+        (3_932_160.0 * multiplier as f32 / rpm).clamp(1.0, 8191.0) as u16
+    }
+}
 
 /// Register blocks of fans 1 and 2.
 const FAN_BASE: [u8; 2] = [0x30, 0x40];
