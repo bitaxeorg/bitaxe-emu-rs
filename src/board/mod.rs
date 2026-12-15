@@ -5,7 +5,6 @@
 
 pub mod bm13xx;
 pub mod ds4432;
-pub mod emc2101;
 pub mod emc2302;
 pub mod ina260;
 pub mod oled;
@@ -27,7 +26,7 @@ use esp32s3_rax::machine::{Esp32s3, Esp32s3Config, Event, TICK_HZ};
 
 use bm13xx::Chain;
 use ds4432::Ds4432;
-use emc2101::Emc2101;
+use emc2101::model::{Diode, DiodeFault, Emc2101};
 use emc2103::model::{Emc2103, Straps, trip_set_celsius};
 use emc2103::{Channel, Product};
 use emc2302::Emc2302;
@@ -317,8 +316,16 @@ impl Board {
             }
         };
         let fans = match spec.cooling {
-            spec::Cooling::Emc2101 { .. } => {
-                let emc = shared(Emc2101::new());
+            spec::Cooling::Emc2101 {
+                internal_sensor,
+                pull_up,
+            } => {
+                let mut emc = Emc2101::with_pull_up(emc2101::Product::EMC2101R, pull_up);
+                if internal_sensor {
+                    // DP and DN are left open.
+                    emc.set_diode_fault(Some(DiodeFault::Open));
+                }
+                let emc = shared(emc);
                 i2c.attach(EMC2101_ADDR, on_bus(EMC2101_ADDR, Box::new(emc.clone())));
                 Fans::Emc2101(emc)
             }
@@ -489,7 +496,7 @@ impl Board {
         let core_power = chip_power * spec.chips as f32;
         let iout = if vout > 0.1 { core_power / vout } else { 0.0 };
         let duties = match &self.fans {
-            Fans::Emc2101(emc) => vec![emc.lock().duty()],
+            Fans::Emc2101(emc) => vec![emc.lock().fan_output()],
             Fans::Emc2103(emc) => vec![emc.lock().pwm_duty()],
             Fans::Emc2302 { fans, .. } => {
                 let fans = fans.lock();
@@ -522,16 +529,26 @@ impl Board {
                 ina.current = input_a;
             }
         }
+        // The fan controllers' conversions and fan drivers run up to the board's time.
+        let now_ns = (u128::from(now) * 1_000_000_000 / u128::from(TICK_HZ)) as u64;
         match (&self.fans, spec.cooling) {
-            (Fans::Emc2101(emc), spec::Cooling::Emc2101 { internal_sensor }) => {
+            (
+                Fans::Emc2101(emc),
+                spec::Cooling::Emc2101 {
+                    internal_sensor, ..
+                },
+            ) => {
                 let mut emc = emc.lock();
-                emc.internal_temp = if internal_sensor {
+                let internal = if internal_sensor {
                     th.chips[0] - INTERNAL_SENSOR_BELOW_CHIP
                 } else {
                     th.board_temp
                 };
-                emc.external_temp = th.chips[0];
-                emc.fan_rpm = th.fans[0];
+                emc.set_temperature(Diode::Internal, internal);
+                emc.set_temperature(Diode::External, th.chips[0]);
+                emc.set_fan_rpm(th.fans[0]);
+                let elapsed = now_ns.saturating_sub(emc.now());
+                emc.advance(elapsed);
             }
             (Fans::Emc2103(emc), spec::Cooling::Emc2103 { diodes, .. }) => {
                 let mut emc = emc.lock();
@@ -539,9 +556,7 @@ impl Board {
                 emc.set_temperature(Channel::External1, th.chips[diodes[0]]);
                 emc.set_temperature(Channel::External2, th.chips[diodes[1]]);
                 emc.set_fan_rpm(th.fans[0]);
-                // Its conversions and fan driver run up to the board's time.
-                let ns = (u128::from(now) * 1_000_000_000 / u128::from(TICK_HZ)) as u64;
-                let elapsed = ns.saturating_sub(emc.now());
+                let elapsed = now_ns.saturating_sub(emc.now());
                 emc.advance(elapsed);
             }
             (Fans::Emc2302 { fans, sensors }, _) => {

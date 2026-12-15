@@ -1,6 +1,7 @@
 //! The boards of the Bitaxe family, and the NerdAxe boards: what each one carries, by board
 //! number (for a NerdAxe, 5000 plus the number of the Bitaxe it is closest to).
 
+use emc2101::model::AlertPullUp;
 use emc2103::model::ShdnSel;
 
 use super::bm13xx::Asic;
@@ -20,9 +21,13 @@ pub enum Vcore {
 /// The fan controller and the temperature sensors.
 #[derive(Clone, Copy, Debug)]
 pub enum Cooling {
-    /// EMC2101, one fan. `internal_sensor`: the chip temperature is read from
-    /// its internal sensor, next to the chip, instead of the chip's diode.
-    Emc2101 { internal_sensor: bool },
+    /// EMC2101-R, one fan, and the pull-up on its ALERT/TACH pin, which the fan's tachometer drives.
+    /// `internal_sensor`: the chip temperature is read from its internal sensor, next to the chip,
+    /// its DP and DN pins left open; otherwise they carry the chip's diode, or a transistor by it.
+    Emc2101 {
+        internal_sensor: bool,
+        pull_up: AlertPullUp,
+    },
     /// EMC2103-2, one fan, the diodes of two chips (indexes) on External Diodes 1 and 2, and the
     /// decode of the pull-up on its SHDN_SEL pin. The TRIP_SET pin is left open (65 °C).
     Emc2103 {
@@ -281,11 +286,19 @@ const DAC_80K6: Vcore = Vcore::Dac { rfs_ohm: 80_600.0 };
 /// decode of the largest pull-up, an Intel CPU diode on External Diode 1.
 const SHDN_SEL_OPEN: ShdnSel = ShdnSel::IntelExternal1Eeprom;
 
+/// 5.6 kΩ on ALERT/TACH: the EMC2101-R is configured by the host, its fan at full drive until it is.
 const EMC2101_INTERNAL: Cooling = Cooling::Emc2101 {
     internal_sensor: true,
+    pull_up: AlertPullUp::R5k6,
 };
 const EMC2101_DIODE: Cooling = Cooling::Emc2101 {
     internal_sensor: false,
+    pull_up: AlertPullUp::R5k6,
+};
+/// The Max's 10 kΩ on ALERT/TACH: the fan stopped until the host drives it.
+const EMC2101_MAX: Cooling = Cooling::Emc2101 {
+    internal_sensor: false,
+    pull_up: AlertPullUp::R10k,
 };
 
 const fn board(
@@ -349,7 +362,7 @@ use Asic::*;
 
 /// Every board, by number.
 pub static BOARDS: &[Spec] = &[
-    board(102, "Max", Bm1397, 1, DAC_80K, EMC2101_DIODE, &MAX),
+    board(102, "Max", Bm1397, 1, DAC_80K, EMC2101_MAX, &MAX),
     board(
         201,
         "Ultra",

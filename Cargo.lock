@@ -207,6 +207,7 @@ dependencies = [
  "blit-ui",
  "clap",
  "defmt-decoder",
+ "emc2101",
  "emc2103",
  "esp32s3-rax",
  "goblin",
@@ -871,6 +872,20 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+
+[[package]]
+name = "emc2101"
+version = "4.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e086ffde9df3c3f82a12c1ba6f28ddf0e7b2b8f194a676025f034f954c052873"
+dependencies = [
+ "bounded-integer",
+ "fugit",
+ "heapless",
+ "i2c-target",
+ "maybe-async-cfg2",
+ "rustversion",
+]
 
 [[package]]
 name = "emc2103"

@@ -29,22 +29,22 @@ closest to):
 
 | Board | Number | Chips | Core regulator | Fans and temperatures | Display |
 |---|---|---|---|---|---|
-| Max | 102 | 1 × BM1397 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, chip diode | OLED |
-| Ultra | 201, 202, 205 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, internal sensor | OLED |
-| Ultra | 204 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC, the DC jack sensed on GPIO12 (a plug kept in) | EMC2101, internal sensor | OLED |
-| Ultra | 207 | 1 × BM1366 | TPS546D24A | EMC2101, chip diode | OLED |
+| Max | 102 | 1 × BM1397 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, chip diode | OLED |
+| Ultra | 201, 202, 205 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, internal sensor | OLED |
+| Ultra | 204 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC, the DC jack sensed on GPIO12 (a plug kept in) | EMC2101-R, internal sensor | OLED |
+| Ultra | 207 | 1 × BM1366 | TPS546D24A | EMC2101-R, a transistor by the chip | OLED |
 | Hex | 302, 303 | 6 × BM1366, 3 domains | TPS546D24A, 12 V | EMC2302 (2 fans), 2 × TMP1075 | OLED |
-| Supra | 400, 401 | 1 × BM1368 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, internal sensor | OLED |
-| Supra | 402, 403 | 1 × BM1368 | TPS546D24A | EMC2101, chip diode | OLED |
-| Gamma | 600 to 603 | 1 × BM1370 | TPS546D24A | EMC2101, chip diode | OLED |
-| GammaDuo | 650 | 2 × BM1370 | TPS546D24A | EMC2101, chip diode | OLED |
+| Supra | 400, 401 | 1 × BM1368 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, internal sensor | OLED |
+| Supra | 402, 403 | 1 × BM1368 | TPS546D24A | EMC2101-R, chip diode | OLED |
+| Gamma | 600 to 603 | 1 × BM1370 | TPS546D24A | EMC2101-R, chip diode | OLED |
+| GammaDuo | 650 | 2 × BM1370 | TPS546D24A | EMC2101-R, chip diode | OLED |
 | SupraHex | 701, 702 | 6 × BM1368, 3 domains | TPS546D24A, 12 V | EMC2302 (2 fans), 2 × TMP1075 | OLED |
 | GammaTurbo | 801 | 2 × BM1370 | TPS546D24A, 12 V, 2 phases | EMC2103, 2 chip diodes | OLED |
 | NajaDuo | 1201 | 2 × BM1373, 2 domains | TPS546D24A, 12 V, 2 phases, chip power enable | EMC2103, 2 chip diodes | ST7789 LCD |
 | GammaHex | 1300 | 6 × BM1370, 2 domains | TPS546D24A, 12 V, 4 phases, chip power enable | EMC2103, 2 chip diodes | ST7789 LCD |
-| NerdAxe | 5204 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101, internal sensor | ST7789 LCD (T-Display-S3) |
-| NerdAxe Gamma | 5601 | 1 × BM1370 | TPS546D24A | EMC2101, chip diode | ST7789 LCD (T-Display-S3) |
-| NerdAxe Gaia | 6201 | 1 × BM1373 | TPS546D24A, 12 V, chip LDO enable (GPIO12) | EMC2101, chip diode | ST7789 LCD (T-Display-S3) |
+| NerdAxe | 5204 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, internal sensor | ST7789 LCD (T-Display-S3) |
+| NerdAxe Gamma | 5601 | 1 × BM1370 | TPS546D24A | EMC2101-R, chip diode | ST7789 LCD (T-Display-S3) |
+| NerdAxe Gaia | 6201 | 1 × BM1373 | TPS546D24A, 12 V, chip LDO enable (GPIO12) | EMC2101-R, chip diode | ST7789 LCD (T-Display-S3) |
 
 The models:
 
@@ -56,7 +56,8 @@ The models:
 | TPS546D24A (PMBus 0x24) | commands read back; IC_DEVICE_ID; VIN, VOUT, IOUT and temperature telemetry; output on/off |
 | TPS40305 + DS4432 (0x48) + INA260 (0x40) | the output voltage from the DAC current into the feedback divider, PWR_EN on GPIO10; input voltage, current and power; the output voltage on ADC1 (GPIO2) |
 | EMC2103-2 (0x2E) | the `emc2103` crate's device model: registers with their power-up values, write masks, read-clear statuses and locks, the SHDN_SEL strap of each board (TRIP_SET open: 65 °C), conversions and limits, the fan driver in its PWM, RPM (FSC) and look-up table modes with spin-up, stall and the 4 s watchdog; the internal sensor at the board temperature, the two chip diodes on External Diodes 1 and 2, nothing on External Diode 3 |
-| EMC2101 (0x4C), EMC2302 (0x2F), TMP1075 (0x4A, 0x4B) | register files; internal, diode and board temperatures; fan tachometers from the fan drives |
+| EMC2101-R (0x4C) | the `emc2101` crate's device model: registers with their power-up values, write masks and read interlocks, conversions, filter and limits, the fan's tachometer on ALERT/TACH, the PWM output with its base clock, PWM_F and polarity, the spin-up routine; each board's ALERT/TACH pull-up (5.6 kΩ, the fan at full drive until the firmware drives it; 10 kΩ on the Max, the fan stopped); the internal sensor next to the chip or at the board temperature, the chip's diode on DP and DN, left open on the boards read through the internal sensor |
+| EMC2302 (0x2F), TMP1075 (0x4A, 0x4B) | register files; board temperatures; fan tachometers from the fan drives |
 | BM13xx chain on UART1, NRST on GPIO1 | CHIP_ID enumeration, address assignment along the chain, registers, PLL frequency, version-rolling response format, jobs; nonces searched on the host within a small hash budget, or a solved block's returned at once (`--artifact`); hash counters (each domain, total) at the rate of the PLL frequency and small cores while the chips have work |
 | Power and heat | chip power from voltage (per domain), frequency and activity; heatsinks with a fan-dependent thermal resistance; regulator and board temperatures; input power |
 | BOOT and RESET buttons | GPIO0 and chip enable, clickable on the board picture |
