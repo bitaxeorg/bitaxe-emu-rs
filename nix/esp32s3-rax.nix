@@ -3,6 +3,6 @@
 
 fetchgit {
   url = "https://github.com/GPTechinno/esp32s3-rax.git";
-  rev = "cdd68d5c577a38dd80f8fb51bddeff18cd12db47";
-  hash = "sha256-IV7RMxTMVD9Jf9A1gO9wXy1J0ZeTCSbq5WsZAGvm+Kg=";
+  rev = "37259ceed2ba37865c0b4f5343d80f5019f6db9b";
+  hash = "sha256-ouQSbnJgYU8FfG/bjIlZm5Q+o8xSzsovMCXTP5JGWx8=";
 }
