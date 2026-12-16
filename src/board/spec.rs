@@ -3,6 +3,7 @@
 
 use emc2101::model::AlertPullUp;
 use emc2103::model::ShdnSel;
+use tmp1075::model::Variant as Tmp1075Variant;
 
 use super::bm13xx::Asic;
 use super::st7789::{MADCTL_MV, MADCTL_MX, MADCTL_MY};
@@ -54,8 +55,9 @@ pub enum Cooling {
         diodes: [usize; 2],
         shdn_sel: ShdnSel,
     },
-    /// EMC2302, two fans, and two TMP1075 board sensors.
-    Emc2302,
+    /// EMC2302, two fans, and two board sensors of the TMP1075 orderable `sensors` (0x4A and
+    /// 0x4B, their ALERT pins unconnected).
+    Emc2302 { sensors: Tmp1075Variant },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -138,11 +140,20 @@ impl Spec {
 
     pub fn fans(&self) -> usize {
         match self.cooling {
-            Cooling::Emc2302 => 2,
+            Cooling::Emc2302 { .. } => 2,
             _ => 1,
         }
     }
 }
+
+/// The Hex's sensors: TMP1075 in VSSOP-8.
+const HEX_COOLING: Cooling = Cooling::Emc2302 {
+    sensors: Tmp1075Variant::Tmp1075,
+};
+/// The SupraHex's sensors: TMP1075N in SOT563, A0 on SDA (0x4A) or SCL (0x4B).
+const SUPRA_HEX_COOLING: Cooling = Cooling::Emc2302 {
+    sensors: Tmp1075Variant::Tmp1075N,
+};
 
 /// OLED active area on the pictures rendered at the Gamma's scale.
 const OLED: (f32, f32) = (256.0, 64.0);
@@ -476,12 +487,12 @@ pub static BOARDS: &[Spec] = &[
         &ULTRA_207,
     ),
     twelve_volts(
-        board(302, "Hex", Bm1366, 6, TPS546_HEX, Cooling::Emc2302, &HEX),
+        board(302, "Hex", Bm1366, 6, TPS546_HEX, HEX_COOLING, &HEX),
         3,
         1,
     ),
     twelve_volts(
-        board(303, "Hex", Bm1366, 6, TPS546_HEX, Cooling::Emc2302, &HEX),
+        board(303, "Hex", Bm1366, 6, TPS546_HEX, HEX_COOLING, &HEX),
         3,
         1,
     ),
@@ -542,7 +553,7 @@ pub static BOARDS: &[Spec] = &[
             Bm1368,
             6,
             TPS546_HEX,
-            Cooling::Emc2302,
+            SUPRA_HEX_COOLING,
             &SUPRA_HEX,
         ),
         3,
@@ -555,7 +566,7 @@ pub static BOARDS: &[Spec] = &[
             Bm1368,
             6,
             TPS546_HEX,
-            Cooling::Emc2302,
+            SUPRA_HEX_COOLING,
             &SUPRA_HEX,
         ),
         3,

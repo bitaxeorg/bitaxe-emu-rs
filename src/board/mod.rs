@@ -5,7 +5,6 @@
 
 pub mod bm13xx;
 pub mod ds4432;
-pub mod emc2302;
 pub mod oled;
 pub mod pointer;
 pub mod sh1107;
@@ -13,7 +12,6 @@ pub mod spec;
 pub mod ssd1306;
 pub mod st7789;
 pub mod thermal;
-pub mod tmp1075;
 
 use std::sync::{Arc, Mutex};
 
@@ -24,15 +22,15 @@ use esp32s3_rax::machine::{Esp32s3, Esp32s3Config, Event, TICK_HZ};
 
 use bm13xx::Chain;
 use ds4432::Ds4432;
+use emc230x::model::{Emc230x, Variant as Emc230xVariant};
 use emc2101::model::{Diode, DiodeFault, Emc2101};
 use emc2103::model::{Emc2103, Straps, trip_set_celsius};
 use emc2103::{Channel, Product};
-use emc2302::Emc2302;
 use ina260::model::Ina260;
 use spec::Spec;
 use st7789::St7789;
 use thermal::Thermal;
-use tmp1075::Tmp1075;
+use tmp1075::model::Tmp1075;
 use tps546::model::Tps546;
 
 /// I2C addresses on the boards.
@@ -205,7 +203,7 @@ pub enum Fans {
     Emc2101(Shared<Emc2101>),
     Emc2103(Shared<Emc2103>),
     Emc2302 {
-        fans: Shared<Emc2302>,
+        fans: Shared<Emc230x>,
         sensors: [Shared<Tmp1075>; 2],
     },
 }
@@ -363,9 +361,10 @@ impl Board {
                 i2c.attach(EMC2103_ADDR, on_bus(EMC2103_ADDR, Box::new(emc.clone())));
                 Fans::Emc2103(emc)
             }
-            spec::Cooling::Emc2302 => {
-                let fans = shared(Emc2302::default());
-                let sensors = [shared(Tmp1075::default()), shared(Tmp1075::default())];
+            spec::Cooling::Emc2302 { sensors } => {
+                let fans = shared(Emc230x::new(Emc230xVariant::Emc2302, EMC2302_ADDR));
+                let sensors =
+                    TMP1075_ADDRS.map(|addr| shared(Tmp1075::with_variant(sensors, addr)));
                 i2c.attach(EMC2302_ADDR, on_bus(EMC2302_ADDR, Box::new(fans.clone())));
                 for (addr, sensor) in TMP1075_ADDRS.into_iter().zip(&sensors) {
                     i2c.attach(addr, on_bus(addr, Box::new(sensor.clone())));
@@ -540,7 +539,7 @@ impl Board {
             Fans::Emc2103(emc) => vec![emc.lock().pwm_duty()],
             Fans::Emc2302 { fans, .. } => {
                 let fans = fans.lock();
-                vec![fans.duty(0), fans.duty(1)]
+                vec![fans.pwm_duty(0), fans.pwm_duty(1)]
             }
         };
         self.thermal
@@ -601,12 +600,21 @@ impl Board {
                 emc.advance(elapsed);
             }
             (Fans::Emc2302 { fans, sensors }, _) => {
-                fans.lock().fan_rpm = [th.fans[0], th.fans[1]];
+                {
+                    let mut fans = fans.lock();
+                    fans.set_fan_rpm(0, th.fans[0]);
+                    fans.set_fan_rpm(1, th.fans[1]);
+                    let elapsed = now_ns.saturating_sub(fans.now());
+                    fans.advance(elapsed);
+                }
                 // Each sensor sits by one half of the chips.
                 let half = th.chips.len().div_ceil(2);
                 for (sensor, chips) in sensors.iter().zip(th.chips.chunks(half)) {
                     let warmest = chips.iter().copied().fold(f32::MIN, f32::max);
-                    sensor.lock().temperature = warmest - TMP1075_BELOW_CHIP;
+                    let mut sensor = sensor.lock();
+                    sensor.set_temperature(warmest - TMP1075_BELOW_CHIP);
+                    let elapsed = now_ns.saturating_sub(sensor.now());
+                    sensor.advance(elapsed);
                 }
             }
             _ => {}

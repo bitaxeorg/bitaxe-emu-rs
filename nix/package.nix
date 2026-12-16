@@ -71,6 +71,9 @@ rustPlatform.buildRustPackage {
     outputHashes = {
       # the router of esp32s3-rax's network, which it takes by git
       "emu-net-0.1.0" = "sha256-sBAvPylHhK4hHEuSKkMS7pM+y84d3fiE172QETg/eaU=";
+      # the TMP1075 and EMC230x device models, from the `model` branches of their forks
+      "emc230x-0.8.0" = "sha256-27ium585cO7rY0P51S4/XKnKq1qTmLdnk84SQaeqPsQ=";
+      "tmp1075-0.2.0" = "sha256-j3k1dQwH+A4c9VisyYY0/u44a70wnOLedr2GhuEx4fk=";
     };
   };
 
