@@ -205,6 +205,13 @@ dependencies = [
  "blit-gui-widget",
  "blit-text-parley",
  "blit-ui",
+ "bm1366",
+ "bm1368",
+ "bm1370",
+ "bm1372",
+ "bm1397",
+ "bm13xx-model",
+ "bm13xx-protocol",
  "clap",
  "defmt-decoder",
  "emc2101",
@@ -375,6 +382,103 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "bm1366"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e50e0c2ed280e6e42ba6d5fae9ef8a9fb18f7f3f25e7f06eb8b19423fc16e3f"
+dependencies = [
+ "bm13xx-asic",
+ "bm13xx-model",
+ "bm13xx-protocol",
+ "fugit",
+ "heapless 0.9.4",
+]
+
+[[package]]
+name = "bm1368"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8facfd1eac7cae8f64651e474f0a329682f8712b62c40d3ae77f878ab8d51f7d"
+dependencies = [
+ "bm13xx-asic",
+ "bm13xx-model",
+ "bm13xx-protocol",
+ "fugit",
+ "heapless 0.9.4",
+]
+
+[[package]]
+name = "bm1370"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21c1bb1e2f37c679f998a2e79083c506fbc258938f4f797d2792667b8aeefb00"
+dependencies = [
+ "bm13xx-asic",
+ "bm13xx-model",
+ "bm13xx-protocol",
+ "fugit",
+ "heapless 0.9.4",
+]
+
+[[package]]
+name = "bm1372"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f9af4489845e8221ac62e5b5ee6cb1a8a5906afecd5ac54f61d4428d80199e4"
+dependencies = [
+ "bm13xx-asic",
+ "bm13xx-model",
+ "bm13xx-protocol",
+ "fugit",
+ "heapless 0.9.4",
+]
+
+[[package]]
+name = "bm1397"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fdf8e567210098bf19d0d240f36f00554bdac6cc9ba69c96b25e5f2331c0a610"
+dependencies = [
+ "bm13xx-asic",
+ "bm13xx-model",
+ "bm13xx-protocol",
+ "fugit",
+ "heapless 0.9.4",
+]
+
+[[package]]
+name = "bm13xx-asic"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc2519e0e23d1db21e5f77b8592aa91d4cf893d1f5be9041535aa31b3f25ea95"
+dependencies = [
+ "bm13xx-protocol",
+ "derive_more",
+ "fugit",
+]
+
+[[package]]
+name = "bm13xx-model"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0448588a00398ff10eeec49612a520dec27bb2fa40cfe5a667a4a6abf21961f"
+dependencies = [
+ "bm13xx-protocol",
+ "sha2",
+]
+
+[[package]]
+name = "bm13xx-protocol"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca6a5d3236a148f497be10ccdde53a64f403e6c6159d6a855c0e74453fb70950"
+dependencies = [
+ "crc",
+ "derive_more",
+ "heapless 0.9.4",
 ]
 
 [[package]]
@@ -666,6 +770,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -849,6 +968,27 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "derive_more"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134"
+dependencies = [
+ "derive_more-impl",
+]
+
+[[package]]
+name = "derive_more-impl"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustc_version",
+ "syn 2.0.119",
 ]
 
 [[package]]

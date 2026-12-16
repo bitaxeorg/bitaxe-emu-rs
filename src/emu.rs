@@ -116,7 +116,9 @@ impl Emulator {
         if let Some(Some(cfg)) = NETWORK.get() {
             board.machine.soc.air = Some(Box::new(esp32s3_rax::net::Network::new(cfg.clone())));
         }
-        board.chain.solution = SOLUTION.get().copied();
+        if let Some(solution) = SOLUTION.get() {
+            board.chain.add_solution(solution);
+        }
         let nvs = NVS_IMAGE.get().map(|(name, image)| {
             match crate::nvs::replace(&mut board.machine.periph().flash.data, image) {
                 Ok(_) => format!("the nvs partition replaced by {name} (--nvs)"),
@@ -222,9 +224,15 @@ impl Emulator {
             started.elapsed().as_secs_f64(),
             self.board.machine.icount() as f64 / started.elapsed().as_secs_f64() / 1e6
         );
+        let stats = self.board.chain.stats();
         eprintln!(
-            "ASIC chain: {} jobs received, {} nonces found",
-            self.board.chain.jobs_received, self.board.chain.nonces_found
+            "ASIC chain: {} jobs received, {} nonces found, {} hashes computed, {} bad frames, {} bytes dropped, {} responses lost",
+            stats.jobs,
+            stats.nonces,
+            stats.hashes,
+            stats.bad_frames,
+            stats.dropped_bytes,
+            stats.lost_responses
         );
     }
 
@@ -470,9 +478,10 @@ impl Emulator {
         s.fan_rpm = b.thermal.fans.clone();
         s.fan_duty = b.readings.fan_duty.clone();
         s.freq_mhz = b.chain.frequency_mhz();
-        s.asic_running = !b.chain.in_reset;
-        s.jobs = b.chain.jobs_received;
-        s.nonces = b.chain.nonces_found;
+        s.asic_running = !b.chain.in_reset();
+        let stats = b.chain.stats();
+        s.jobs = stats.jobs;
+        s.nonces = stats.nonces;
     }
 
     /// Runs paced to the wall clock until [`Command::Quit`], calling `notify`

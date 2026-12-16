@@ -438,12 +438,19 @@ impl Board {
         while self.machine.now < deadline {
             let until = (self.machine.now + step).min(deadline);
             while self.machine.now < until {
-                if let Some(ev) = self.machine.run_until(until) {
+                // Each event of the ASIC UART ends a run, so that the chips take each byte at
+                // the rate it left at, before the firmware may change it.
+                let now = self.machine.now;
+                let next = self.machine.periph().uart[ASIC_UART]
+                    .next_event()
+                    .map_or(until, |t| t.clamp(now + 1, until));
+                if let Some(ev) = self.machine.run_until(next) {
                     if ev == Event::Reset {
                         self.chain.set_reset(true);
                     }
                     events.push(ev);
                 }
+                self.feed_chain();
             }
             self.exchange();
         }
@@ -483,10 +490,27 @@ impl Board {
         }
     }
 
+    /// The board's time, ns.
+    fn now_ns(&self) -> u64 {
+        (u128::from(self.machine.now) * 1_000_000_000 / u128::from(TICK_HZ)) as u64
+    }
+
+    /// Gives the chips the bytes the ASIC UART sent, at its rate.
+    fn feed_chain(&mut self) {
+        let now_ns = self.now_ns();
+        let uart = &mut self.machine.periph().uart[ASIC_UART];
+        if uart.tx_out.is_empty() {
+            return;
+        }
+        let baud = u32::try_from(uart.baud()).unwrap_or(u32::MAX);
+        let bytes: Vec<u8> = uart.tx_out.drain(..).collect();
+        self.chain.receive(now_ns, baud, &bytes);
+    }
+
     /// Moves the signals between the chip and the board.
     fn exchange(&mut self) {
         let now = self.machine.now;
-        let now_ns = (u128::from(now) * 1_000_000_000 / u128::from(TICK_HZ)) as u64;
+        let now_ns = self.now_ns();
         let spec = self.spec;
         // Core power and the chips' reset line: they run while NRST is high. An enable that
         // drives the regulator's EN/UVLO pin acts through the regulator, which may ignore it.
@@ -501,13 +525,11 @@ impl Board {
         let nrst = self.output(ASIC_NRST_GPIO).unwrap_or(false);
         self.chain.set_reset(!nrst || vcore.is_none());
         // ASIC UART.
-        let uart = &mut self.machine.periph().uart[ASIC_UART];
-        let to_chain: Vec<u8> = uart.tx_out.drain(..).collect();
-        self.chain.receive(&to_chain);
-        self.chain.update(now as f64 / TICK_HZ as f64);
-        if !self.chain.tx.is_empty() {
-            let bytes: Vec<u8> = self.chain.tx.drain(..).collect();
-            self.machine.periph().uart[ASIC_UART].receive(&bytes, now);
+        self.feed_chain();
+        self.chain.update(now_ns);
+        let responses = self.chain.responses();
+        if !responses.is_empty() {
+            self.machine.periph().uart[ASIC_UART].receive(&responses, now);
             self.machine.periph().irq_dirty = true;
         }
         self.exchange_screen();
@@ -526,6 +548,10 @@ impl Board {
         self.last_update = now;
         let vout = vcore.unwrap_or(0.0);
         let vchip = vout / spec.domains as f32;
+        for (index, &celsius) in self.thermal.chips.iter().enumerate() {
+            self.chain.set_die_temperature(index, celsius);
+            self.chain.set_core_voltage(index, vchip);
+        }
         let chip_power = Thermal::chip_power(
             spec.asic,
             vchip,

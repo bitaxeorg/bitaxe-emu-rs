@@ -59,7 +59,7 @@ The models:
 | EMC2101-R (0x4C) | the `emc2101` crate's device model: registers with their power-up values, write masks and read interlocks, conversions, filter and limits, the fan's tachometer on ALERT/TACH, the PWM output with its base clock, PWM_F and polarity, the spin-up routine; each board's ALERT/TACH pull-up (5.6 kΩ, the fan at full drive until the firmware drives it; 10 kΩ on the Max, the fan stopped); the internal sensor next to the chip or at the board temperature, the chip's diode on DP and DN, left open on the boards read through the internal sensor |
 | EMC2302 (0x2F) | the `emc230x` crate's device model: registers with their power-up values, write masks, read-clear statuses and lock, the register pointer moving on through block reads and writes; each fan driver in its direct setting mode (with or without ramp rate control) or under the RPM-based fan speed control algorithm, the spin-up routine, stall, spin-up and drive fail detection, the 4 s watchdog; the tachometers from the fans' speeds (ALERT unconnected) |
 | TMP1075 (0x4A, 0x4B) | the `tmp1075` crate's device model, the TMP1075 on the Hex and the TMP1075N on the SupraHex: the temperature converted at the configured rate or once in shutdown, the limits, ALERT in comparator or interrupt mode (its pin unconnected on both boards); each sensor below the warmest chip of its half of the board |
-| BM13xx chain on UART1, NRST on GPIO1 | CHIP_ID enumeration, address assignment along the chain, registers, PLL frequency, version-rolling response format, jobs; nonces searched on the host within a small hash budget, or a solved block's returned at once (`--artifact`); hash counters (each domain, total) at the rate of the PLL frequency and small cores while the chips have work |
+| BM13xx chain on UART1, NRST on GPIO1 | the `bm13xx-model` crate's chain with its chip crate's model of the board's ASIC (`bm1397`, `bm1366`, `bm1368`, `bm1370`, and `bm1372` for the BM1373): CHIP_ID enumeration, addresses along the chain, registers and core registers with their reset values and write masks, the serial rate the chips' registers set (bytes the ESP32-S3 sends at another rate are lost), PLLs, version rolling, jobs (header or midstate); nonces searched on the host within a small hash budget, each in its chip's nonce layout, or a solved block's nonce returned once the chips' sweep reaches it (`--artifact`); hash counters (each domain, total) at the rate of the cores' hash clocks while the chips have work; the die temperature from the board's heat, and on the BM1370 the supply ADC's four channels from the core voltage |
 | Power and heat | chip power from voltage (per domain), frequency and activity; heatsinks with a fan-dependent thermal resistance; regulator and board temperatures; input power |
 | BOOT and RESET buttons | GPIO0 and chip enable, clickable on the board picture |
 
@@ -163,7 +163,14 @@ emulated chips return the block's nonce, with its version bits, as soon as they
 get its work (the same previous block, merkle root, time and bits, so the first
 extranonce2 of its coinbase), where the host's search would never find it: the
 whole mining loop runs at the pool's real difficulty, from the job to the
-submitted share. `--artifact-pool` runs such a pool inside the emulator, on a
+submitted share. A chip returns it only where its own search would reach it:
+the nonce must fall in a chip's share of the nonces (the BM1397 puts its
+address in bits 21:14 of its nonces, so block 756951's is out of reach of a
+single chip at address 0) and within what a core sweeps between version rolls
+(with ESP-Miner 2.15.4's hash counting number, a BM1373 at 327 MHz sweeps the
+first fifth of each core's nonces, and 756951's lies beyond).
+Each job with that work returns it, so a firmware that sends the same work in
+two jobs submits it twice, the second share a duplicate. `--artifact-pool` runs such a pool inside the emulator, on a
 thread of the host, serving `--artifact` or block 756951, the mainnet block with
 the lowest hash, built in, at difficulty 256 with version bits 13 to 15 to
 roll (ArtifactPool's settings for the Gamma 601); without `--pool`, the
@@ -213,9 +220,9 @@ clock, and `BITAXE_EMU_REALTIME=1` does the same for a headless run. The
 beacons of the chip's own access point are not emulated (its clients find it by
 probing).
 
-Debugging aids, all optional: `BITAXE_EMU_HASH_BUDGET=<hashes>` sets the nonces
-the host tries per update of the chain (2000 by default; a larger budget finds
-more nonces and slows the run), `BITAXE_EMU_SCRIPT="2.0:boot_down,4.6:boot_up,6:reset"`
+Debugging aids, all optional: `BITAXE_EMU_HASH_BUDGET=<hashes>` sets the hashes
+the host computes for the chips per update of the chain (2000 by default; a
+larger budget finds more nonces and slows the run), `BITAXE_EMU_SCRIPT="2.0:boot_down,4.6:boot_up,6:reset"`
 presses buttons at given times in headless runs, `BITAXE_EMU_MMIO_LOG=1` prints
 the last peripheral accesses, `BITAXE_EMU_PROFILE=1` samples the call chains,
 `ESP32S3_I2C_TRACE=1` traces the I2C command lists,

@@ -16,6 +16,12 @@ blit-desktop = { version = "0.1", default-features = false, features = ["cpu"] }
 blit-gui = "0.1"
 blit-gui-widget = "0.1"
 blit-text-parley = { version = "0.1", default-features = false }
+bm1366 = { version = "0.6", features = ["model"] }
+bm1368 = { version = "0.6", features = ["model"] }
+bm1370 = { version = "0.6", features = ["model"] }
+bm1372 = { version = "0.7", features = ["model"] }
+bm1397 = { version = "0.6", features = ["model"] }
+bm13xx-model = "0.6"
 clap = { version = "4.6", features = ["derive", "env"] }
 defmt-decoder = "1.2"
 emc2101 = { version = "4.3.0", default-features = false, features = ["model"] }
@@ -31,6 +37,9 @@ serde_json = "1"
 sha2 = "0.10"
 ureq = "3"
 zip = { version = "6", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+bm13xx-protocol = "0.6"
 
 [workspace]
 
