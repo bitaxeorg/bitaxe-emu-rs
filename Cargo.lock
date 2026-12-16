@@ -1541,9 +1541,9 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
 name = "ina260"
-version = "0.4.1"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "359e89076dc1146351aedc1ee6b1675d798f0e243dfad57340c73131d0db73a0"
+checksum = "fa746c5032188674afffb7eb1bf2a1571bdfd627bc41aa339b488093ce726bbc"
 dependencies = [
  "embedded-hal-async",
  "i2c-target",
