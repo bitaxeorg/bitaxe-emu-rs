@@ -74,6 +74,8 @@ rustPlatform.buildRustPackage {
       # the TMP1075 and EMC230x device models, from the `model` branches of their forks
       "emc230x-0.8.0" = "sha256-27ium585cO7rY0P51S4/XKnKq1qTmLdnk84SQaeqPsQ=";
       "tmp1075-0.2.0" = "sha256-j3k1dQwH+A4c9VisyYY0/u44a70wnOLedr2GhuEx4fk=";
+      # the DS4432 device model, on `master`, not released yet
+      "ds4432-0.3.1" = "sha256-8sBlnleyX4nWmtCoDPrI4WvDD87Yw3Jd3Fzi1Q7sz2k=";
     };
   };
 

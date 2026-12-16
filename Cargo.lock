@@ -214,6 +214,7 @@ dependencies = [
  "bm13xx-protocol",
  "clap",
  "defmt-decoder",
+ "ds4432",
  "emc2101",
  "emc2103",
  "emc230x",
@@ -1057,6 +1058,16 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+
+[[package]]
+name = "ds4432"
+version = "0.3.1"
+source = "git+https://github.com/w3irdrobot/ds4432?branch=master#1fdbf04d550c1ca53643ce59a131fd0df0c2b264"
+dependencies = [
+ "embedded-hal",
+ "i2c-target",
+ "maybe-async-cfg2",
+]
 
 [[package]]
 name = "embedded-hal"

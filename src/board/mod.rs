@@ -4,9 +4,7 @@
 //! model tying them. [`spec::BOARDS`] says what each board carries.
 
 pub mod bm13xx;
-pub mod ds4432;
 pub mod oled;
-pub mod pointer;
 pub mod sh1107;
 pub mod spec;
 pub mod ssd1306;
@@ -21,7 +19,8 @@ use esp32s3_rax::devices::{PeripheralsConfig, STRAP_SPI_BOOT};
 use esp32s3_rax::machine::{Esp32s3, Esp32s3Config, Event, TICK_HZ};
 
 use bm13xx::Chain;
-use ds4432::Ds4432;
+use ds4432::Output;
+use ds4432::model::Ds4432;
 use emc230x::model::{Emc230x, Variant as Emc230xVariant};
 use emc2101::model::{Diode, DiodeFault, Emc2101};
 use emc2103::model::{Emc2103, Straps, trip_set_celsius};
@@ -315,7 +314,7 @@ impl Board {
         let i2c = &mut machine.periph().i2c[0];
         let regulator = match spec.vcore {
             spec::Vcore::Dac { rfs_ohm } => {
-                let dac = shared(Ds4432::default());
+                let dac = shared(Ds4432::new());
                 let monitor = shared(Ina260::new());
                 monitor.lock().set_bus_voltage(spec.input_v);
                 i2c.attach(DS4432_ADDR, on_bus(DS4432_ADDR, Box::new(dac.clone())));
@@ -483,7 +482,7 @@ impl Board {
                 (vout > 0.0).then_some(vout)
             }
             Regulator::Dac { dac, rfs_ohm, .. } => {
-                let vout = tps40305_vout(dac.lock().current(0, *rfs_ohm));
+                let vout = tps40305_vout(dac.lock().current(Output::Zero, *rfs_ohm));
                 let enabled = self.output(POWER_GPIO) == Some(false);
                 enabled.then_some(vout)
             }
@@ -685,13 +684,14 @@ mod tests {
 
     #[test]
     fn dac_moves_the_regulator_output() {
-        let mut dac = Ds4432::default();
-        assert!((tps40305_vout(dac.current(0, 80_000.0)) - 1.502).abs() < 0.001);
+        let mut dac = Ds4432::new();
+        let vout = |dac: &Ds4432| tps40305_vout(dac.current(Output::Zero, 80_000.0));
+        assert!((vout(&dac) - 1.502).abs() < 0.001);
         // 1.2 V: 60.5 uA sourced, code 77 with RFS = 80 kOhm.
-        dac.out[0] = 0x80 | 77;
-        assert!((tps40305_vout(dac.current(0, 80_000.0)) - 1.2).abs() < 0.005);
+        dac.set_register(Output::Zero, 0x80 | 77);
+        assert!((vout(&dac) - 1.2).abs() < 0.005);
         // Sinking raises the output.
-        dac.out[0] = 20;
-        assert!((tps40305_vout(dac.current(0, 80_000.0)) - 1.58).abs() < 0.005);
+        dac.set_register(Output::Zero, 20);
+        assert!((vout(&dac) - 1.58).abs() < 0.005);
     }
 }
