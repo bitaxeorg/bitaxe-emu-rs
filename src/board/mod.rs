@@ -6,7 +6,6 @@
 pub mod bm13xx;
 pub mod ds4432;
 pub mod emc2302;
-pub mod ina260;
 pub mod oled;
 pub mod pointer;
 pub mod sh1107;
@@ -29,7 +28,7 @@ use emc2101::model::{Diode, DiodeFault, Emc2101};
 use emc2103::model::{Emc2103, Straps, trip_set_celsius};
 use emc2103::{Channel, Product};
 use emc2302::Emc2302;
-use ina260::Ina260;
+use ina260::model::Ina260;
 use spec::Spec;
 use st7789::St7789;
 use thermal::Thermal;
@@ -319,8 +318,8 @@ impl Board {
         let regulator = match spec.vcore {
             spec::Vcore::Dac { rfs_ohm } => {
                 let dac = shared(Ds4432::default());
-                let monitor = shared(Ina260::default());
-                monitor.lock().voltage = spec.input_v;
+                let monitor = shared(Ina260::new());
+                monitor.lock().set_bus_voltage(spec.input_v);
                 i2c.attach(DS4432_ADDR, on_bus(DS4432_ADDR, Box::new(dac.clone())));
                 i2c.attach(INA260_ADDR, on_bus(INA260_ADDR, Box::new(monitor.clone())));
                 Regulator::Dac {
@@ -566,8 +565,10 @@ impl Board {
             }
             Regulator::Dac { monitor, .. } => {
                 let mut ina = monitor.lock();
-                ina.voltage = input_v;
-                ina.current = input_a;
+                ina.set_bus_voltage(input_v);
+                ina.set_current(input_a);
+                let elapsed = now_ns.saturating_sub(ina.now());
+                ina.advance(elapsed);
             }
         }
         // The fan controllers' conversions and fan drivers run up to the board's time.
