@@ -24,7 +24,7 @@ bm1397 = { version = "0.6", features = ["model"] }
 bm13xx-model = "0.6"
 clap = { version = "4.6", features = ["derive", "env"] }
 defmt-decoder = "1.2"
-ds4432 = { git = "https://github.com/w3irdrobot/ds4432", branch = "master", features = ["model"] }
+ds4432 = { version = "0.3.2", features = ["model"] }
 emc2101 = { version = "4.3.0", default-features = false, features = ["model"] }
 emc2103 = { version = "0.1.1", default-features = false, features = ["model"] }
 emc230x = { git = "https://github.com/Georges760/emc230x", branch = "model", features = ["model"] }
