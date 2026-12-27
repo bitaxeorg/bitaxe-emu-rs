@@ -16,7 +16,7 @@ run *args:
     cargo run --release -- {{ args }}
 
 # Built in esp-miner-rs's own flake, with the emulator's Wi-Fi as its default.
-# esp-miner-rs's firmware for a board feature (`nerdaxe-5601`) into target/firmware
+# esp-miner-rs's firmware for a board feature (`nerdaxe-gamma`) into target/firmware
 firmware board:
     #!/usr/bin/env bash
     set -euo pipefail

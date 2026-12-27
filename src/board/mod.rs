@@ -4,6 +4,7 @@
 //! model tying them. [`spec::BOARDS`] says what each board carries.
 
 pub mod bm13xx;
+pub mod i2c_log;
 pub mod oled;
 pub mod sh1107;
 pub mod spec;
@@ -11,6 +12,7 @@ pub mod ssd1306;
 pub mod st7789;
 pub mod thermal;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use esp32s3_rax::devices::efuse::Efuse;
@@ -25,19 +27,20 @@ use emc230x::model::{Emc230x, Variant as Emc230xVariant};
 use emc2101::model::{Diode, DiodeFault, Emc2101};
 use emc2103::model::{Emc2103, Straps, trip_set_celsius};
 use emc2103::{Channel, Product};
+use i2c_log::I2cLog;
 use ina260::model::Ina260;
-use spec::Spec;
+use spec::{Spec, Spot};
 use st7789::St7789;
 use thermal::Thermal;
 use tmp1075::model::Tmp1075;
 use tps546::model::Tps546;
+use tps53647::model::Tps53647;
 
 /// I2C addresses on the boards.
 pub const TPS546_ADDR: u8 = 0x24;
+pub const TPS53647_ADDR: u8 = 0x71;
 pub const EMC2101_ADDR: u8 = 0x4c;
 pub const EMC2103_ADDR: u8 = 0x2e;
-pub const EMC2302_ADDR: u8 = 0x2f;
-pub const TMP1075_ADDRS: [u8; 2] = [0x4a, 0x4b];
 pub const DS4432_ADDR: u8 = 0x48;
 pub const INA260_ADDR: u8 = 0x40;
 pub const OLED_ADDR: u8 = 0x3c;
@@ -47,9 +50,10 @@ pub const OLED_ROWS: usize = 32;
 /// GPIOs of the ESP32-S3 on the boards.
 pub const BOOT_GPIO: usize = 0;
 pub const ASIC_NRST_GPIO: usize = 1;
-/// PWR_EN of the DAC regulator (active low), or the chips' power enable
-/// (active high) on the boards with the colour LCD.
+/// PWR_EN of the DAC regulator (active low) and of the TPS53647 (active high).
 pub const POWER_GPIO: usize = 10;
+/// VR_RDY of the TPS53647, pulled up to the 3.3 V supply.
+pub const VR_RDY_GPIO: usize = 11;
 /// The DC jack's sense on the boards that have one (high with a plug in).
 pub const JACK_SENSE_GPIO: usize = 12;
 pub const LCD_RESET_GPIO: usize = 5;
@@ -70,10 +74,12 @@ const REGULATOR_EFFICIENCY: f32 = 0.9;
 const BOARD_POWER: f32 = 0.8;
 /// Input path resistance, ohms.
 const INPUT_RESISTANCE: f32 = 0.01;
-/// The TMP1075 board sensors read this much below the chips next to them, °C.
-const TMP1075_BELOW_CHIP: f32 = 10.0;
+/// The TMP1075 board sensors read this much below the chips or the regulator next to them, °C.
+const TMP1075_BELOW_PART: f32 = 10.0;
 /// The EMC2101 internal sensor next to the chip reads this much below it, °C.
 const INTERNAL_SENSOR_BELOW_CHIP: f32 = 5.0;
+/// The chips are off below this core voltage, V.
+const MIN_CHIP_VOLTAGE: f32 = 0.3;
 
 /// Output of the TPS40305 with `current` A sourced into its feedback node.
 fn tps40305_vout(current: f32) -> f32 {
@@ -145,6 +151,31 @@ impl I2cDevice for Deaf {
     }
 }
 
+/// A part the board's input feeds: silent without it.
+struct Supplied {
+    part: Box<dyn I2cDevice>,
+    input: Arc<AtomicBool>,
+}
+
+impl I2cDevice for Supplied {
+    fn start(&mut self, read: bool) -> bool {
+        self.input.load(Ordering::Relaxed) && self.part.start(read)
+    }
+    fn write(&mut self, byte: u8) -> bool {
+        self.input.load(Ordering::Relaxed) && self.part.write(byte)
+    }
+    fn read(&mut self, ack: bool) -> u8 {
+        if self.input.load(Ordering::Relaxed) {
+            self.part.read(ack)
+        } else {
+            0xff
+        }
+    }
+    fn stop(&mut self) {
+        self.part.stop()
+    }
+}
+
 /// `part` at `address`, deaf when `BITAXE_EMU_I2C_DEAF` names that address:
 /// `<address>[:<count>]` (the 7-bit address in hex, with or without `0x`), the part leaving its
 /// first `count` addressings unacknowledged, or every one without a count.
@@ -196,6 +227,7 @@ pub enum Regulator {
         rfs_ohm: f32,
     },
     Tps546(Shared<Tps546>),
+    Tps53647(Shared<Tps53647>),
 }
 
 pub enum Fans {
@@ -203,7 +235,7 @@ pub enum Fans {
     Emc2103(Shared<Emc2103>),
     Emc2302 {
         fans: Shared<Emc230x>,
-        sensors: [Shared<Tmp1075>; 2],
+        sensors: [(Shared<Tmp1075>, Spot); 2],
     },
 }
 
@@ -232,6 +264,12 @@ pub struct Board {
     pub chain: Chain,
     pub thermal: Thermal,
     pub readings: Readings,
+    /// The transfers of the part `BITAXE_EMU_I2C_LOG` names.
+    pub i2c_log: I2cLog,
+    /// The board has its input.
+    input: Arc<AtomicBool>,
+    /// The board's time when the regulator's clock read 0, ns.
+    regulator_since: u64,
     /// Where to write the flash back (settings, OTA) when the emulator stops.
     pub flash_path: Option<std::path::PathBuf>,
     /// The accessory on the Bitaxe Accessory Port, when `BITAXE_EMU_BAP_PORT` names a port.
@@ -312,6 +350,15 @@ impl Board {
             machine.periph().gpio.set_input(JACK_SENSE_GPIO, Some(true));
         }
         let i2c = &mut machine.periph().i2c[0];
+        let input = Arc::new(AtomicBool::new(true));
+        let supplied = |part: Box<dyn I2cDevice>| -> Box<dyn I2cDevice> {
+            Box::new(Supplied {
+                part,
+                input: input.clone(),
+            })
+        };
+        let i2c_log = I2cLog::from_env();
+        let on_bus = |address, part| i2c_log.on_bus(address, on_bus(address, part));
         let regulator = match spec.vcore {
             spec::Vcore::Dac { rfs_ohm } => {
                 let dac = shared(Ds4432::new());
@@ -328,10 +375,23 @@ impl Board {
             spec::Vcore::Tps546(pins) => {
                 let mut tps = Tps546::with_straps(tps546_straps(pins));
                 tps.set_input_voltage(spec.input_v);
-                tps.set_control(!pins.en_gpio);
+                tps.set_control(pins.en_gpio.is_none());
                 let tps = shared(tps);
-                i2c.attach(TPS546_ADDR, on_bus(TPS546_ADDR, Box::new(tps.clone())));
+                let part = supplied(Box::new(tps.clone()));
+                i2c.attach(TPS546_ADDR, on_bus(TPS546_ADDR, part));
                 Regulator::Tps546(tps)
+            }
+            spec::Vcore::Tps53647 => {
+                let mut tps = Tps53647::with_straps(tps53647::model::Straps {
+                    address: TPS53647_ADDR,
+                    phases: spec.phases,
+                    ..tps53647::model::Straps::default()
+                });
+                tps.set_input_voltage(spec.input_v);
+                let tps = shared(tps);
+                let part = supplied(Box::new(tps.clone()));
+                i2c.attach(TPS53647_ADDR, on_bus(TPS53647_ADDR, part));
+                Regulator::Tps53647(tps)
             }
         };
         let fans = match spec.cooling {
@@ -360,14 +420,18 @@ impl Board {
                 i2c.attach(EMC2103_ADDR, on_bus(EMC2103_ADDR, Box::new(emc.clone())));
                 Fans::Emc2103(emc)
             }
-            spec::Cooling::Emc2302 { sensors } => {
-                let fans = shared(Emc230x::new(Emc230xVariant::Emc2302, EMC2302_ADDR));
-                let sensors =
-                    TMP1075_ADDRS.map(|addr| shared(Tmp1075::with_variant(sensors, addr)));
-                i2c.attach(EMC2302_ADDR, on_bus(EMC2302_ADDR, Box::new(fans.clone())));
-                for (addr, sensor) in TMP1075_ADDRS.into_iter().zip(&sensors) {
-                    i2c.attach(addr, on_bus(addr, Box::new(sensor.clone())));
-                }
+            spec::Cooling::Emc2302 {
+                address,
+                sensor,
+                spots,
+            } => {
+                let fans = shared(Emc230x::new(Emc230xVariant::Emc2302, address));
+                i2c.attach(address, on_bus(address, Box::new(fans.clone())));
+                let sensors = spots.map(|(address, spot)| {
+                    let sensor = shared(Tmp1075::with_variant(sensor, address));
+                    i2c.attach(address, on_bus(address, Box::new(sensor.clone())));
+                    (sensor, spot)
+                });
                 Fans::Emc2302 { fans, sensors }
             }
         };
@@ -391,6 +455,9 @@ impl Board {
                 input_v: spec.input_v,
                 ..Readings::default()
             },
+            i2c_log,
+            input,
+            regulator_since: 0,
             flash_path: None,
             bap: Accessory::from_env(),
             last_update: 0,
@@ -430,6 +497,38 @@ impl Board {
         self.chain.set_reset(true);
     }
 
+    /// Cuts the board's input or gives it back, the ESP32-S3 staying powered (by its USB port).
+    pub fn set_input(&mut self, on: bool) {
+        let was_on = self.input.swap(on, Ordering::Relaxed);
+        if was_on || !on {
+            return;
+        }
+        let now_ns = self.now_ns();
+        let regulator_now = match &self.regulator {
+            Regulator::Tps546(tps) => {
+                let mut tps = tps.lock();
+                tps.power_on_reset();
+                tps.now()
+            }
+            Regulator::Tps53647(tps) => {
+                let mut tps = tps.lock();
+                tps.power_on_reset();
+                tps.now()
+            }
+            Regulator::Dac { .. } => return,
+        };
+        self.regulator_since = now_ns.saturating_sub(regulator_now);
+    }
+
+    /// The voltage on the board's input before its path's resistance, V.
+    fn input_v(&self) -> f32 {
+        if self.input.load(Ordering::Relaxed) {
+            self.spec.input_v
+        } else {
+            0.0
+        }
+    }
+
     /// Runs the machine until `deadline` (ticks), exchanging the board signals
     /// every `step` ticks. Returns the machine events.
     pub fn run_until(&mut self, deadline: u64, step: u64) -> Vec<Event> {
@@ -464,29 +563,36 @@ impl Board {
     /// Runs the core regulator up to the board's time `now_ns`, and gives its output voltage
     /// (all domains), V, when on.
     fn regulator_output(&mut self, now_ns: u64) -> Option<f32> {
-        let en_uvlo = match (self.spec.vcore, self.spec.asic_enable) {
-            (spec::Vcore::Tps546(pins), Some(gpio)) if pins.en_gpio => {
-                Some(self.output(gpio) == Some(true))
-            }
+        let input = self.input.load(Ordering::Relaxed);
+        let power = self.output(POWER_GPIO);
+        let en_uvlo = match self.spec.vcore {
+            spec::Vcore::Tps546(pins) => pins.en_gpio.map(|gpio| self.output(gpio) == Some(true)),
             _ => None,
         };
-        match &self.regulator {
+        let regulator_ns = now_ns.saturating_sub(self.regulator_since);
+        let vout = match &self.regulator {
             Regulator::Tps546(tps) => {
                 let mut tps = tps.lock();
                 if let Some(high) = en_uvlo {
                     tps.set_control(high);
                 }
-                let elapsed = now_ns.saturating_sub(tps.now());
+                let elapsed = regulator_ns.saturating_sub(tps.now());
                 tps.advance(elapsed);
-                let vout = tps.output_voltage();
-                (vout > 0.0).then_some(vout)
+                tps.output_voltage()
             }
-            Regulator::Dac { dac, rfs_ohm, .. } => {
-                let vout = tps40305_vout(dac.lock().current(Output::Zero, *rfs_ohm));
-                let enabled = self.output(POWER_GPIO) == Some(false);
-                enabled.then_some(vout)
+            Regulator::Tps53647(tps) => {
+                let mut tps = tps.lock();
+                tps.set_enable(power == Some(true));
+                let elapsed = regulator_ns.saturating_sub(tps.now());
+                tps.advance(elapsed);
+                tps.output_voltage()
             }
-        }
+            Regulator::Dac { dac, rfs_ohm, .. } if power == Some(false) => {
+                tps40305_vout(dac.lock().current(Output::Zero, *rfs_ohm))
+            }
+            Regulator::Dac { .. } => 0.0,
+        };
+        (input && vout > 0.0).then_some(vout)
     }
 
     /// The board's time, ns.
@@ -511,18 +617,17 @@ impl Board {
         let now = self.machine.now;
         let now_ns = self.now_ns();
         let spec = self.spec;
-        // Core power and the chips' reset line: they run while NRST is high. An enable that
-        // drives the regulator's EN/UVLO pin acts through the regulator, which may ignore it.
+        // The chips run with their core voltage and their other supplies, while NRST is high.
         let vcore = self.regulator_output(now_ns);
-        let enabled = match spec.vcore {
-            spec::Vcore::Tps546(pins) if pins.en_gpio => true,
-            _ => spec
-                .asic_enable
-                .is_none_or(|gpio| self.output(gpio) == Some(true)),
-        };
-        let vcore = vcore.filter(|_| enabled);
+        let vout = vcore.unwrap_or(0.0);
+        let vchip = vout / spec.domains as f32;
+        let ldos = spec
+            .ldo_enable
+            .is_none_or(|gpio| self.output(gpio) == Some(true));
+        let powered = ldos && vchip >= MIN_CHIP_VOLTAGE;
         let nrst = self.output(ASIC_NRST_GPIO).unwrap_or(false);
-        self.chain.set_reset(!nrst || vcore.is_none());
+        self.chain.set_reset(!nrst || !powered);
+        self.exchange_vr_ready();
         // ASIC UART.
         self.feed_chain();
         self.chain.update(now_ns);
@@ -545,18 +650,20 @@ impl Board {
         // Power and temperatures.
         let dt = (now - self.last_update) as f32 / TICK_HZ as f32;
         self.last_update = now;
-        let vout = vcore.unwrap_or(0.0);
-        let vchip = vout / spec.domains as f32;
         for (index, &celsius) in self.thermal.chips.iter().enumerate() {
             self.chain.set_die_temperature(index, celsius);
             self.chain.set_core_voltage(index, vchip);
         }
-        let chip_power = Thermal::chip_power(
-            spec.asic,
-            vchip,
-            self.chain.frequency_mhz(),
-            self.chain.hashing(),
-        );
+        let chip_power = if powered {
+            Thermal::chip_power(
+                spec.asic,
+                vchip,
+                self.chain.frequency_mhz(),
+                self.chain.hashing(),
+            )
+        } else {
+            0.0
+        };
         let core_power = chip_power * spec.chips as f32;
         let iout = if vout > 0.1 { core_power / vout } else { 0.0 };
         let duties = match &self.fans {
@@ -567,11 +674,19 @@ impl Board {
                 vec![fans.pwm_duty(0), fans.pwm_duty(1)]
             }
         };
-        self.thermal
-            .step(dt, chip_power, &duties, iout, spec.phases);
-        let input_power = core_power / REGULATOR_EFFICIENCY + BOARD_POWER;
-        let input_a = input_power / spec.input_v;
-        let input_v = spec.input_v - INPUT_RESISTANCE * input_a;
+        // The input also feeds the fans, and the board but when it is cut.
+        let mut input_v = self.input_v();
+        let mut input_a = 0.0;
+        if input_v > 0.0 {
+            self.thermal
+                .step(dt, chip_power, &duties, iout, spec.phases);
+            input_a = (core_power / REGULATOR_EFFICIENCY + BOARD_POWER) / input_v;
+            input_v -= INPUT_RESISTANCE * input_a;
+        } else {
+            let stopped = vec![0.0; duties.len()];
+            self.thermal
+                .step(dt, chip_power, &stopped, iout, spec.phases);
+        }
         self.readings = Readings {
             vcore,
             input_v,
@@ -584,6 +699,14 @@ impl Board {
             Regulator::Tps546(tps) => {
                 let mut tps = tps.lock();
                 tps.set_input_voltage(input_v);
+                tps.set_load_current(iout);
+                tps.set_temperature(th.vr_temp);
+            }
+            Regulator::Tps53647(tps) => {
+                let mut tps = tps.lock();
+                tps.set_input_voltage(input_v);
+                // Its 5 V supply is made from the input.
+                tps.set_v5(input_v.min(5.0));
                 tps.set_load_current(iout);
                 tps.set_temperature(th.vr_temp);
             }
@@ -632,12 +755,17 @@ impl Board {
                     let elapsed = now_ns.saturating_sub(fans.now());
                     fans.advance(elapsed);
                 }
-                // Each sensor sits by one half of the chips.
-                let half = th.chips.len().div_ceil(2);
-                for (sensor, chips) in sensors.iter().zip(th.chips.chunks(half)) {
-                    let warmest = chips.iter().copied().fold(f32::MIN, f32::max);
+                let (first, second) = th.chips.split_at(th.chips.len().div_ceil(2));
+                let warmest = |chips: &[f32]| chips.iter().copied().fold(f32::MIN, f32::max);
+                for (sensor, spot) in sensors {
+                    let part = match spot {
+                        Spot::HalfOfChips(0) => warmest(first),
+                        Spot::HalfOfChips(_) => warmest(second),
+                        Spot::Chips => th.hottest(),
+                        Spot::Regulator => th.vr_temp,
+                    };
                     let mut sensor = sensor.lock();
-                    sensor.set_temperature(warmest - TMP1075_BELOW_CHIP);
+                    sensor.set_temperature((part - TMP1075_BELOW_PART).max(thermal::AMBIENT));
                     let elapsed = now_ns.saturating_sub(sensor.now());
                     sensor.advance(elapsed);
                 }
@@ -650,6 +778,18 @@ impl Board {
                 .periph()
                 .sens
                 .set_adc1_mv(VCORE_ADC_CHANNEL, mv);
+        }
+    }
+
+    /// Drives the TPS53647's VR_RDY, an open drain that only holds the line low with its supply.
+    fn exchange_vr_ready(&mut self) {
+        let Regulator::Tps53647(tps) = &self.regulator else {
+            return;
+        };
+        let ready = !self.input.load(Ordering::Relaxed) || tps.lock().vr_ready();
+        let gpio = &mut self.machine.periph().gpio;
+        if gpio.drive[VR_RDY_GPIO] != Some(ready) && gpio.set_input(VR_RDY_GPIO, Some(ready)) {
+            self.machine.periph().irq_dirty = true;
         }
     }
 
@@ -680,7 +820,109 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
+    use super::bm13xx::Asic;
     use super::*;
+
+    /// The ESP32-S3 drives `gpio` at `level`, by GPIO_OUT and GPIO_ENABLE's set and clear registers.
+    fn drive(board: &mut Board, gpio: usize, level: bool) {
+        let gpios = &mut board.machine.periph().gpio;
+        gpios.write(if level { 0x08 } else { 0x0c }, 1 << gpio);
+        gpios.write(0x24, 1 << gpio);
+    }
+
+    /// Lets `ms` milliseconds go by on the board, its ESP32-S3 stopped.
+    fn wait(board: &mut Board, ms: u64) {
+        for _ in 0..ms {
+            board.machine.now += TICK_HZ / 1000;
+            board.exchange();
+        }
+    }
+
+    /// The part at `address` acknowledges it.
+    fn answers(board: &mut Board, address: u8) -> bool {
+        let devices = &mut board.machine.periph().i2c[0].devices;
+        let Some(part) = devices.get_mut(&address) else {
+            return false;
+        };
+        let answered = part.start(false);
+        part.stop();
+        answered
+    }
+
+    fn vr_ready(board: &mut Board) -> bool {
+        board.machine.periph().gpio.inputs() >> VR_RDY_GPIO & 1 != 0
+    }
+
+    fn nerdqaxe(name: &str) -> Board {
+        let spec = spec::find(name).unwrap();
+        Board::new(spec, Vec::new(), vec![0xff; 1 << 20], [2, 0, 0, 0, 0, 1])
+    }
+
+    #[test]
+    fn nerdqaxe_chips_need_all_their_supplies_and_reset_high() {
+        const LDO_EN: usize = 13;
+        for (name, chips) in [
+            ("nerdqaxe-plus", Asic::Bm1368),
+            ("nerdqaxe-plus-plus", Asic::Bm1370),
+        ] {
+            let mut board = nerdqaxe(name);
+            assert_eq!((board.spec.asic, board.spec.chips), (chips, 4));
+            wait(&mut board, 5);
+            assert_eq!(board.readings.vcore, None);
+            assert!(!vr_ready(&mut board));
+            drive(&mut board, ASIC_NRST_GPIO, true);
+            drive(&mut board, LDO_EN, true);
+            wait(&mut board, 5);
+            assert!(board.chain.in_reset(), "without the core voltage");
+            drive(&mut board, POWER_GPIO, true);
+            wait(&mut board, 10);
+            assert!(board.readings.vcore.is_some_and(|v| v > 0.9));
+            assert!(vr_ready(&mut board));
+            assert!(!board.chain.in_reset());
+            drive(&mut board, LDO_EN, false);
+            wait(&mut board, 1);
+            assert!(board.chain.in_reset(), "without the LDOs");
+            assert!(board.readings.vcore.is_some());
+            drive(&mut board, LDO_EN, true);
+            drive(&mut board, ASIC_NRST_GPIO, false);
+            wait(&mut board, 1);
+            assert!(board.chain.in_reset(), "with RESET low");
+        }
+    }
+
+    #[test]
+    fn nerdqaxe_regulator_answers_with_the_input_only() {
+        let mut board = nerdqaxe("nerdqaxe-plus-plus");
+        drive(&mut board, POWER_GPIO, true);
+        wait(&mut board, 10);
+        assert!(answers(&mut board, TPS53647_ADDR));
+        assert!(!answers(&mut board, TPS546_ADDR));
+        board.set_input(false);
+        wait(&mut board, 10);
+        assert!(!answers(&mut board, TPS53647_ADDR));
+        assert!(answers(&mut board, 0x2e) && answers(&mut board, 0x48));
+        assert_eq!((board.readings.vcore, board.readings.input_v), (None, 0.0));
+        // Nothing holds the line low any more.
+        assert!(vr_ready(&mut board));
+        board.set_input(true);
+        wait(&mut board, 1);
+        assert!(answers(&mut board, TPS53647_ADDR));
+        assert!(!vr_ready(&mut board), "the output starts again");
+        wait(&mut board, 10);
+        assert!(board.readings.vcore.is_some() && vr_ready(&mut board));
+    }
+
+    #[test]
+    fn nerdqaxe_revision_7_has_the_other_regulator() {
+        let mut board = nerdqaxe("nerdqaxe-plus-plus-rev7");
+        wait(&mut board, 10);
+        assert!(answers(&mut board, TPS546_ADDR));
+        assert!(!answers(&mut board, TPS53647_ADDR));
+        assert_eq!(board.readings.vcore, None);
+        drive(&mut board, POWER_GPIO, true);
+        wait(&mut board, 20);
+        assert!(board.readings.vcore.is_some());
+    }
 
     #[test]
     fn dac_moves_the_regulator_output() {

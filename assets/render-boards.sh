@@ -32,10 +32,14 @@ boards=(
   "nerdaxe       NerdAxe origin/ultra-500Ghs NerdAxe_ultra.kicad_pcb       bottom 1400 2200 50%"
   "nerdaxe-gamma NerdAxe origin/gamma-1,2Ths nerdaxe-gamma_v2.3.kicad_pcb  bottom 1400 2200 50%"
   "nerdaxe-gaia  NerdAxe origin/gaia-2,4Ths  nerdaxe-gaia-rev1.2.kicad_pcb bottom 1400 2200 50%"
+  "nerdqaxe-plus      qaxe be1a4a0 nerdqaxe+/nerdqaxe+/nerdqaxe+.kicad_pcb       top 1700 2650 50%"
+  "nerdqaxe-plus-plus qaxe be1a4a0 nerdqaxe++/nerdqaxe++/nerdqaxe++.kicad_pcb    top 1500 2650 50%"
 )
 # hex: c0230f8 is the last revision printed 303 (ultraHex master has moved on to 304).
 # nerdaxe*: BitMaker-hub/NerdAxe, one branch per board; the LilyGO T-Display-S3 and its screen
 # on the bottom side, the face with the screen.
+# nerdqaxe*: shufps/qaxe, main at be1a4a0 (rev 5.0 of the +, rev 5.1.2 of the ++), a directory per board;
+# the T-Display-S3 on the top side. The cooler over the chips is left out: the window draws its fan.
 # gammahex: bitaxeorg/BitaxeGammaHex; its LCD sits on the top side, its BOOT/RESET
 # buttons on the bottom side at the top edge, labelled on the top side; its stackup
 # sets the solder mask colour (black).
@@ -116,6 +120,7 @@ for row in "${boards[@]}"; do
   src=$tmp/$name
   mkdir -p "$src"
   git -C "$hardware/$repo" archive "$rev" | tar -x -C "$src"
+  rm -f "$src/$(dirname "$pcb")/3d/lga115x.step"
   # shellcheck disable=SC2086 # options holds zero or more words
   kicad-cli pcb render --side "$side" --width "$width" --height "$height" \
     --background transparent --quality high $options -o "$tmp/$name.png" "$src/$pcb" >/dev/null

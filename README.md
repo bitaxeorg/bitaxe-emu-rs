@@ -24,10 +24,10 @@ Two crates:
 ## Boards
 
 Every board number the [esp-miner-rs](https://github.com/bitaxeorg/esp-miner-rs)
-firmware builds for, the NerdAxe boards included (5000 plus the number of the Bitaxe each is
-closest to):
+firmware builds for, and the NerdAxe and NerdQAxe boards, which have no number: they go by name
+(`--board nerdaxe-gamma`), with the revision printed on the board modelled:
 
-| Board | Number | Chips | Core regulator | Fans and temperatures | Display |
+| Board | Number, or name and revision | Chips | Core regulator | Fans and temperatures | Display |
 |---|---|---|---|---|---|
 | Max | 102 | 1 × BM1397 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, chip diode | OLED |
 | Ultra | 201, 202, 205 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, internal sensor | OLED |
@@ -42,9 +42,14 @@ closest to):
 | GammaTurbo | 801 | 2 × BM1370 | TPS546D24A, 12 V, 2 phases | EMC2103, 2 chip diodes | OLED |
 | NajaDuo | 1201 | 2 × BM1373, 2 domains | TPS546D24A, 12 V, 2 phases, chip power enable | EMC2103, 2 chip diodes | ST7789 LCD |
 | GammaHex | 1300 | 6 × BM1370, 2 domains | TPS546D24A, 12 V, 4 phases, chip power enable | EMC2103, 2 chip diodes | ST7789 LCD |
-| NerdAxe | 5204 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, internal sensor | ST7789 LCD (T-Display-S3) |
-| NerdAxe Gamma | 5601 | 1 × BM1370 | TPS546D24A | EMC2101-R, chip diode | ST7789 LCD (T-Display-S3) |
-| NerdAxe Gaia | 6201 | 1 × BM1373 | TPS546D24A, 12 V, chip LDO enable (GPIO12) | EMC2101-R, chip diode | ST7789 LCD (T-Display-S3) |
+| NerdAxe | `nerdaxe`, rev 1.0.2 | 1 × BM1366 | TPS40305 + DS4432 DAC, INA260, VCore on ADC | EMC2101-R, internal sensor | ST7789 LCD (T-Display-S3) |
+| NerdAxe Gamma | `nerdaxe-gamma`, rev 2.3 | 1 × BM1370 | TPS546D24A | EMC2101-R, chip diode | ST7789 LCD (T-Display-S3) |
+| NerdAxe Gaia | `nerdaxe-gaia`, rev 1.2 | 1 × BM1373 | TPS546D24A, 12 V, chip LDO enable (GPIO12) | EMC2101-R, chip diode | ST7789 LCD (T-Display-S3) |
+| NerdQAxe+ | `nerdqaxe-plus`, rev 5.0 | 4 × BM1368 | TPS53647, 12 V, 2 phases, chip LDO enable (GPIO13) | EMC2302 (2 fans), 2 × TMP1075N | ST7789 LCD (T-Display-S3) |
+| NerdQAxe++ | `nerdqaxe-plus-plus`, rev 5.1.2 | 4 × BM1370 | TPS53647, 12 V, 3 phases, chip LDO enable (GPIO13) | EMC2302 (2 fans), 2 × TMP1075N | ST7789 LCD (T-Display-S3) |
+
+`--board nerdqaxe-plus-plus-rev7` is the NerdQAxe++ of revision 7, which has a TPS546D24A (0x24, enabled by GPIO10)
+in place of the TPS53647: its strap pins are not known, taken as open.
 
 The models:
 
@@ -54,11 +59,12 @@ The models:
 | SSD1306 0.91" OLED, 128×32 (I2C 0x3C) | display RAM, addressing modes, remap, scan direction, start line, offset, invert |
 | ST7789 1.9" LCD, 320×170 (8-bit parallel bus on LCD_CAM, with DMA) | frame memory, address window, MADCTL access order, RGB565 byte order, inversion, sleep and display on/off; reset, panel power and backlight lines |
 | TPS546D24A (PMBus 0x24) | the `tps546` crate's device model: operating memory and user store, PEC, status registers and SMBALERT#, each command's valid data; each board's strap pins (VSEL: the start-up voltage and its window, 1.2 V on the Gamma, Supra, Ultra 207 and NerdAxe boards, 3.4 V on the Hex boards, 1.15 V on the GammaTurbo, 1.0 V with VSEL open on the NajaDuo and GammaHex; MSEL2: the stack and the overcurrent limits), so that a new device starts on its own as EN/UVLO rises with the input, as on the boards; on the NajaDuo and GammaHex EN/UVLO is the chips' power enable (GPIO10); the start and stop ramps, the output window, the faults and their responses, the telemetry of the input, output, load and regulator temperature |
+| TPS53647 (PMBus 0x71) | the `tps53647` crate's device model in NVM mode, with each board's phases: commands with their valid data, PEC, NVM, status registers; ENABLE on GPIO10, VR_RDY on GPIO11; the soft start to VBOOT and the ramps, the protections, the telemetry of the input, output, load and power stage temperature; it does not answer without the board's input |
 | TPS40305 + DS4432 (0x48) + INA260 (0x40) | the output voltage from the DAC current into the feedback divider, PWR_EN on GPIO10; the DS4432 is the `ds4432` crate's device model: its two output registers, zero at power-up, and the current OUT0 sources or sinks for the board's RFS (80 kΩ or 80.6 kΩ); the output voltage on ADC1 (GPIO2); the INA260 is the `ina260` crate's device model: the input's voltage and current converted at the configured conversion times and averaging, continuous or triggered, the power, the flags and the alert function (its ALERT pin unconnected on every board) |
 | EMC2103-2 (0x2E) | the `emc2103` crate's device model: registers with their power-up values, write masks, read-clear statuses and locks, the SHDN_SEL strap of each board (TRIP_SET open: 65 °C), conversions and limits, the fan driver in its PWM, RPM (FSC) and look-up table modes with spin-up, stall and the 4 s watchdog; the internal sensor at the board temperature, the two chip diodes on External Diodes 1 and 2, nothing on External Diode 3 |
 | EMC2101-R (0x4C) | the `emc2101` crate's device model: registers with their power-up values, write masks and read interlocks, conversions, filter and limits, the fan's tachometer on ALERT/TACH, the PWM output with its base clock, PWM_F and polarity, the spin-up routine; each board's ALERT/TACH pull-up (5.6 kΩ, the fan at full drive until the firmware drives it; 10 kΩ on the Max, the fan stopped); the internal sensor next to the chip or at the board temperature, the chip's diode on DP and DN, left open on the boards read through the internal sensor |
-| EMC2302 (0x2F) | the `emc230x` crate's device model: registers with their power-up values, write masks, read-clear statuses and lock, the register pointer moving on through block reads and writes; each fan driver in its direct setting mode (with or without ramp rate control) or under the RPM-based fan speed control algorithm, the spin-up routine, stall, spin-up and drive fail detection, the 4 s watchdog; the tachometers from the fans' speeds (ALERT unconnected) |
-| TMP1075 (0x4A, 0x4B) | the `tmp1075` crate's device model, the TMP1075 on the Hex and the TMP1075N on the SupraHex: the temperature converted at the configured rate or once in shutdown, the limits, ALERT in comparator or interrupt mode (its pin unconnected on both boards); each sensor below the warmest chip of its half of the board |
+| EMC2302 (0x2F, 0x2E on the NerdQAxe boards) | the `emc230x` crate's device model: registers with their power-up values, write masks, read-clear statuses and lock, the register pointer moving on through block reads and writes; each fan driver in its direct setting mode (with or without ramp rate control) or under the RPM-based fan speed control algorithm, the spin-up routine, stall, spin-up and drive fail detection, the 4 s watchdog; the tachometers from the fans' speeds (ALERT unconnected) |
+| TMP1075 (0x4A, 0x4B; 0x48, 0x49 on the NerdQAxe boards) | the `tmp1075` crate's device model, the TMP1075 on the Hex and the TMP1075N on the SupraHex and the NerdQAxe boards: the temperature converted at the configured rate or once in shutdown, the limits, ALERT in comparator or interrupt mode (its pin unconnected on every board); each sensor below the warmest chip of its half of the board, or on the NerdQAxe boards one below the warmest chip and one below the power stages |
 | BM13xx chain on UART1, NRST on GPIO1 | the `bm13xx-model` crate's chain with its chip crate's model of the board's ASIC (`bm1397`, `bm1366`, `bm1368`, `bm1370`, and `bm1372` for the BM1373): CHIP_ID enumeration, addresses along the chain, registers and core registers with their reset values and write masks, the serial rate the chips' registers set (bytes the ESP32-S3 sends at another rate are lost), PLLs, version rolling, jobs (header or midstate); nonces searched on the host within a small hash budget, each in its chip's nonce layout, or a solved block's nonce returned once the chips' sweep reaches it (`--artifact`); hash counters (each domain, total) at the rate of the cores' hash clocks while the chips have work; the die temperature from the board's heat, and on the BM1370 the supply ADC's four channels from the core voltage |
 | Power and heat | chip power from voltage (per domain), frequency and activity; heatsinks with a fan-dependent thermal resistance; regulator and board temperatures; input power |
 | BOOT and RESET buttons | GPIO0 and chip enable, clickable on the board picture |
@@ -223,12 +229,16 @@ probing).
 Debugging aids, all optional: `BITAXE_EMU_HASH_BUDGET=<hashes>` sets the hashes
 the host computes for the chips per update of the chain (2000 by default; a
 larger budget finds more nonces and slows the run), `BITAXE_EMU_SCRIPT="2.0:boot_down,4.6:boot_up,6:reset"`
-presses buttons at given times in headless runs, `BITAXE_EMU_MMIO_LOG=1` prints
+presses buttons at given times in headless runs (`input_off` and `input_on` cut the board's input and
+give it back, the ESP32-S3 staying powered as by its USB port: `"0:input_off"` starts a board
+without it), `BITAXE_EMU_MMIO_LOG=1` prints
 the last peripheral accesses, `BITAXE_EMU_PROFILE=1` samples the call chains,
 `ESP32S3_I2C_TRACE=1` traces the I2C command lists,
 `BITAXE_EMU_I2C_DEAF="0x4c:2"` makes the board's I2C part at that address leave
 its first addressings unacknowledged (two here, every one without a count), as a
 part a reset left deaf for a moment or an absent one,
+`BITAXE_EMU_I2C_LOG=0x71` logs the bytes written to the I2C part at that address, a line for each
+transfer (`0x71:all` for those that read too, the bytes read after `->`),
 `BITAXE_EMU_DUMP="0x40370000:0x70000:iram.bin,..."` saves memory ranges at the
 end of a headless run, and `BITAXE_EMU_CONSOLE_DUMP=<prefix>` appends the raw
 UART0 and USB-Serial-JTAG output to `<prefix>.uart` and `<prefix>.usb`.
@@ -255,7 +265,7 @@ The `justfile` holds the usual tasks (`just` lists them): `build`, `run`, `test`
 and lints), `fmt`, `render` (the board pictures), `package` (`nix build`), `clean`, and
 `just emu <board feature> [arguments]`, which builds esp-miner-rs's firmware for that board from
 its checkout next to this one (`../esp-miner-rs`, in its own flake, the emulator's Wi-Fi as its
-default) and runs it: `just emu nerdaxe-5601`, `just emu bitaxe-601 --headless 60`.
+default) and runs it: `just emu nerdaxe-gamma`, `just emu bitaxe-601 --headless 60`.
 
 ## Installing with Nix
 
@@ -349,6 +359,7 @@ in `assets/` are rendered from the boards' KiCad projects by
 | `najaduo-front.png` | bitaxeorg/naja-duo (1201) | CERN-OHL-S-2.0 |
 | `nerdaxe-front.png`, `nerdaxe-gamma-front.png`, `nerdaxe-gaia-front.png` | BitMaker-hub/NerdAxe (branches `ultra-500Ghs`, `gamma-1,2Ths` rev 2.3, `gaia-2,4Ths` rev 1.2) | GPL-3.0 |
 | `gammahex-front.png` | bitaxeorg/BitaxeGammaHex (1300) | CERN-OHL-S-2.0 |
+| `nerdqaxe-plus-front.png`, `nerdqaxe-plus-plus-front.png` | shufps/qaxe (rev 5.0, rev 5.1.2) | CERN-OHL-S-2.0 |
 
 The pictures are built into the binary. Where a design has no display module or
 fan in its 3D models, the window places them where they mount.

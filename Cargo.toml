@@ -31,6 +31,7 @@ emc230x = { git = "https://github.com/Georges760/emc230x", branch = "model", fea
 ina260 = { version = "0.5.0", features = ["model"] }
 tmp1075 = { git = "https://github.com/Georges760/tmp1075-rs", branch = "model", features = ["model"] }
 tps546 = { version = "0.2.0", features = ["model"] }
+tps53647 = { version = "0.1.1", features = ["model"] }
 goblin = "0.10"
 md-5 = "0.10"
 png = "0.18"

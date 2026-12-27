@@ -173,7 +173,8 @@ impl Emulator {
     pub fn run_headless(&mut self, seconds: f64) {
         let end = (seconds * TICK_HZ as f64) as u64;
         let started = Instant::now();
-        // Timed button actions, "seconds:action,...", action boot_down, boot_up or reset.
+        // Timed actions, "seconds:action,...", action boot_down, boot_up, reset, input_off or
+        // input_on.
         let mut script: Vec<(u64, String)> = std::env::var("BITAXE_EMU_SCRIPT")
             .unwrap_or_default()
             .split(',')
@@ -207,6 +208,8 @@ impl Emulator {
                     "boot_down" => self.board.set_boot_button(true),
                     "boot_up" => self.board.set_boot_button(false),
                     "reset" => self.board.reset(),
+                    "input_off" => self.board.set_input(false),
+                    "input_on" => self.board.set_input(true),
                     _ => {}
                 }
                 self.push_log(format!("(script) {action}"));
@@ -331,6 +334,9 @@ impl Emulator {
 
     fn slice(&mut self, deadline: u64) {
         let events = self.board.run_until(deadline, TICK_HZ / 1000);
+        for line in self.board.i2c_log.take() {
+            self.push_log(line);
+        }
         if let Some(air) = self.board.machine.soc.air.as_mut() {
             for line in air.take_events() {
                 self.push_log(line);
@@ -460,7 +466,7 @@ impl Emulator {
             None
         };
         let vr_temp = match &self.board.regulator {
-            Regulator::Tps546(_) => Some(self.board.thermal.vr_temp),
+            Regulator::Tps546(_) | Regulator::Tps53647(_) => Some(self.board.thermal.vr_temp),
             Regulator::Dac { .. } => None,
         };
         let b = &self.board;

@@ -512,10 +512,10 @@ impl App {
         }
     }
 
-    /// The board menu: the Bitaxe boards then the NerdAxe boards, under their brand, one row per
-    /// model, a button per board number.
+    /// The board menu: the Bitaxe, NerdAxe then NerdQAxe boards, under their brand, one row per
+    /// model, a button per board number, or per revision for the boards without one.
     fn board_menu(&mut self, ui: Ui<'_>) -> Option<&'static Spec> {
-        let current = self.choice.board.number;
+        let current = self.choice.board;
         let title = format!("{} ▾", self.choice.board.name());
         let mut picked = None;
         Popover::new(&mut self.board_menu)
@@ -556,10 +556,10 @@ impl App {
                         .layout(flex::row().gap(6.0).align(Align::Center));
                     row.child().build(|ui: Ui<'_>| label(ui, model, 110.0));
                     for b in spec::BOARDS.iter().filter(|b| b.model() == *model) {
-                        let number = b.number.to_string();
+                        let text = b.variant();
                         if row
                             .child()
-                            .build(|ui: Ui<'_>| button(ui, &number, b.number == current))
+                            .build(|ui: Ui<'_>| button(ui, &text, std::ptr::eq(b, current)))
                         {
                             picked = Some(b);
                         }
@@ -884,7 +884,7 @@ impl Application for App {
         if self
             .picture
             .as_ref()
-            .is_none_or(|p| p.spec.number != spec.number)
+            .is_none_or(|p| !std::ptr::eq(p.spec, spec))
         {
             let (rgba, w, h) = decode_png(spec.art.png);
             let image = ui

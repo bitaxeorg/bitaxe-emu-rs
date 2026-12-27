@@ -85,7 +85,7 @@ impl Source {
                 })
             }
             Source::EspMinerRs { branch } => {
-                let artifact = format!("esp-miner-rs-{}-{}", spec.prefix(), spec.number);
+                let artifact = format!("esp-miner-rs-{}", spec.id());
                 let (dir, run) = fetch(
                     RS_REPO,
                     RS_WORKFLOW,
@@ -240,14 +240,11 @@ fn fetch_release(
     log(format!("Looking for the {repo} release {tag}"));
     match gh.release(repo, tag) {
         Ok((tag, assets)) => {
-            let name = format!("esp-miner-factory-{}-{tag}.bin", spec.number);
+            let name = format!("esp-miner-factory-{}-{tag}.bin", spec.variant());
             let file = root.join(&tag).join(&name);
             if !file.is_file() {
                 let (_, url) = assets.iter().find(|(n, _)| *n == name).ok_or_else(|| {
-                    format!(
-                        "release {tag} has no factory image for board {}",
-                        spec.number
-                    )
+                    format!("release {tag} has no factory image for the {}", spec.name())
                 })?;
                 log(format!("Downloading {name}"));
                 let bytes = gh.download(url)?;
@@ -262,7 +259,7 @@ fn fetch_release(
         }
         Err(e) => {
             log(format!("WARN {e}"));
-            let suffix = format!("esp-miner-factory-{}-", spec.number);
+            let suffix = format!("esp-miner-factory-{}-", spec.variant());
             let mut cached: Vec<(String, PathBuf)> = std::fs::read_dir(&root)
                 .into_iter()
                 .flatten()
@@ -498,7 +495,7 @@ impl Choice {
     /// the defaults, which follow the build.
     pub fn save(&self) {
         let Some(path) = choice_file() else { return };
-        let mut text = format!("board={}\n", self.board.number);
+        let mut text = format!("board={}\n", self.board.full_id());
         match &self.source {
             Source::EspMinerRs { branch } => {
                 text += &format!("source=esp-miner-rs\nbranch={branch}\n");

@@ -39,8 +39,9 @@ enum Ci {
 #[command(about = "Bitaxe emulator")]
 struct Args {
     /// The board: its number (601, 1201...) or family name (max, ultra, hex,
-    /// supra, gamma, gamma-duo, supra-hex, gamma-turbo, naja-duo, gamma-hex).
-    /// By default, the number in the flash or ELF file name (`...bitaxe-601...`).
+    /// supra, gamma, gamma-duo, supra-hex, gamma-turbo, naja-duo, gamma-hex,
+    /// nerdaxe, nerdaxe-gamma, nerdaxe-gaia, nerdqaxe-plus, nerdqaxe-plus-plus).
+    /// By default, the board in the flash or ELF file name (`...bitaxe-601...`).
     #[arg(long, env = "BITAXE_EMU_BOARD")]
     board: Option<String>,
     /// Flash image: bootloader, partition table and application
