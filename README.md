@@ -88,9 +88,11 @@ The choices are kept in `~/.config/bitaxe-emu/choice`.
 ### CI builds
 
 The emulator looks up the newest run of the firmware's CI on the branch that
-holds the build (`esp-miner-rs-bitaxe-<board>` for esp-miner-rs, `esp-miner-factory.bin`
-for ESP-Miner), downloads it once into `~/.cache/bitaxe-emu`, and uses the cache
-when GitHub cannot be reached. GitHub serves CI artifacts to authenticated
+holds the build (`esp-miner-rs-<board>` for esp-miner-rs, such as
+`esp-miner-rs-bitaxe-601`, or `untested-esp-miner-rs-<board>` while the board
+has not run it on hardware; `esp-miner-factory.bin` for ESP-Miner), downloads
+it once into `~/.cache/bitaxe-emu`, and uses the cache when GitHub cannot be
+reached. GitHub serves CI artifacts to authenticated
 clients only: the token comes from `GH_TOKEN`, `GITHUB_TOKEN`, or the GitHub CLI
 (`gh auth login`).
 

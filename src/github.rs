@@ -11,6 +11,9 @@ use serde_json::Value;
 const API: &str = "https://api.github.com";
 /// Workflow runs looked at for an artifact, newest first.
 const RUNS: usize = 20;
+/// Before the name of an artifact whose board has not run the firmware yet: esp-miner-rs keeps
+/// these out of its releases.
+const UNTESTED: &str = "untested-";
 
 pub struct Github {
     agent: ureq::Agent,
@@ -39,6 +42,19 @@ fn token() -> Option<String> {
     let out = Command::new("gh").args(["auth", "token"]).output().ok()?;
     let token = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !token.is_empty()).then_some(token)
+}
+
+/// The id of `artifact` in a run's list of artifacts, under this name first, else as an untested
+/// one.
+fn artifact_id(list: &Value, artifact: &str) -> Option<u64> {
+    let named = |name: &str| {
+        list["artifacts"]
+            .as_array()?
+            .iter()
+            .find(|a| a["name"] == name && a["expired"] == false)?["id"]
+            .as_u64()
+    };
+    named(artifact).or_else(|| named(&format!("{UNTESTED}{artifact}")))
 }
 
 impl Github {
@@ -78,7 +94,7 @@ impl Github {
     }
 
     /// The newest run of `workflow` pushed to `branch` that holds `artifact`,
-    /// with the artifact's id.
+    /// under this name or as an untested one, with the artifact's id.
     pub fn latest_artifact(
         &self,
         repo: &str,
@@ -94,15 +110,9 @@ impl Github {
                 continue;
             };
             let artifacts = self.json(&format!(
-                "/repos/{repo}/actions/runs/{id}/artifacts?name={artifact}"
+                "/repos/{repo}/actions/runs/{id}/artifacts?per_page=100"
             ))?;
-            let found = artifacts["artifacts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|a| a["expired"] == false)
-                .and_then(|a| a["id"].as_u64());
-            if let Some(artifact_id) = found {
+            if let Some(artifact_id) = artifact_id(&artifacts, artifact) {
                 let run = Run {
                     id,
                     sha: run["head_sha"].as_str().unwrap_or_default().to_string(),
@@ -214,4 +224,28 @@ pub fn cache_dir() -> PathBuf {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .unwrap_or_else(std::env::temp_dir)
         .join("bitaxe-emu")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_tested_and_untested_artifacts() {
+        let list = serde_json::json!({ "artifacts": [
+            { "id": 1, "name": "untested-esp-miner-rs-nerdqaxe-plus-plus", "expired": false },
+            { "id": 2, "name": "untested-esp-miner-rs-nerdqaxe-plus", "expired": false },
+            { "id": 3, "name": "untested-esp-miner-rs-nerdaxe", "expired": false },
+            { "id": 4, "name": "esp-miner-rs-nerdaxe", "expired": false },
+            { "id": 5, "name": "esp-miner-rs-bitaxe-601", "expired": true },
+        ]});
+        assert_eq!(artifact_id(&list, "esp-miner-rs-nerdqaxe-plus"), Some(2));
+        assert_eq!(
+            artifact_id(&list, "esp-miner-rs-nerdqaxe-plus-plus"),
+            Some(1)
+        );
+        assert_eq!(artifact_id(&list, "esp-miner-rs-nerdaxe"), Some(4));
+        assert_eq!(artifact_id(&list, "esp-miner-rs-bitaxe-601"), None);
+        assert_eq!(artifact_id(&list, "esp-miner-rs-bitaxe-602"), None);
+    }
 }
